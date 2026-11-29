@@ -233,6 +233,13 @@ Changelog
    the terminal; Alt with Backspace deletes a word in shells such as bash and
    zsh
 
+-  Send Alt with digits and punctuation, and send a capital letter for Alt-Shift
+   with a letter
+
+-  On a Mac, type punctuation that needs Option, such as ``[``, ``|`` and ``@``
+   on a German keyboard, and type ``~`` with Option-N then Space; Option with
+   other keys sends Alt, usually going by the key's position on a U.S. keyboard
+
 -  Ask before leaving or reloading a page whose terminal may still be running,
    since that loses the terminal
 
