@@ -11,6 +11,11 @@ achilterm.Terminal_ctor=function(id,width,height) {
 	var retrying=false;
 	var refused=false;
 	var rmax=1;
+	// Option works differently on Apple's systems: Macs, and also iPhones and iPads
+	// with keyboards. "mac" below covers them all.
+	var mac=/^(Mac|iP)/.test(navigator.platform);
+	// Option-N was pressed on a Mac, and the next key decides what it meant.
+	var tilde=false;
 
 	var div=document.getElementById(id);
 	var dstat=document.createElement('pre');
@@ -94,6 +99,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 					if(screen && session) {
 						if(retrying) {
 							retrying=false;
+							tilde=false;
 							debug('Reconnected. Check the last command: some input may be lost.');
 						}
 						var de=r.responseXML.documentElement;
@@ -131,6 +137,8 @@ achilterm.Terminal_ctor=function(id,width,height) {
 	}
 	// Returns whether the input will be sent.
 	function queue(s) {
+		// Whatever is typed or pasted ends the wait that follows Option-N.
+		tilde=false;
 		if(retrying || refused)
 			return false;
 		keybuf+=s;
@@ -159,15 +167,48 @@ achilterm.Terminal_ctor=function(id,width,height) {
 	var control_keys={'@':0, '[':27, '\\':28, ']':29, '6':30, '^':30, '-':31, '_':31};
 	function is_altgr(ev) {
 		// AltGr types characters, though some systems also report Ctrl and Alt.
-		return ev.getModifierState('AltGraph');
+		// Macs have no AltGr, but Firefox there reports it for Option.
+		return !mac && ev.getModifierState('AltGraph');
 	}
 	function letter(ev) {
 		if(/^[a-z]$/i.test(ev.key))
 			return ev.key.toLowerCase();
-		// On other layouts, such as Cyrillic, use the key's position.
-		if(ev.key.length==1 && ev.key.charCodeAt(0)>127 && /^Key[A-Z]$/.test(ev.code))
+		// On other layouts, such as Cyrillic, and when Option turns a letter key into
+		// an accent (a "dead key"), use the key's position.
+		var accent=mac && ev.altKey && ev.key=='Dead';
+		var foreign=ev.key.length==1 && ev.key.charCodeAt(0)>127;
+		if((accent || foreign) && /^Key[A-Z]$/.test(ev.code))
 			return ev.code.charAt(3).toLowerCase();
 		return '';
+	}
+	// Punctuation and digits that a U.S. keyboard types.
+	var ascii_symbol=/^[!-@[-`{-~]$/;
+	// What the other keys of a U.S. keyboard type, without and with Shift.
+	var us_keys={
+		'Digit1':'1!', 'Digit2':'2@', 'Digit3':'3#', 'Digit4':'4$', 'Digit5':'5%',
+		'Digit6':'6^', 'Digit7':'7&', 'Digit8':'8*', 'Digit9':'9(', 'Digit0':'0)',
+		'Backquote':'`~', 'Minus':'-_', 'Equal':'=+', 'BracketLeft':'[{',
+		'BracketRight':']}', 'Backslash':'\\|', 'Semicolon':';:', 'Quote':'\'"',
+		'Comma':',<', 'Period':'.>', 'Slash':'/?', 'Space':'  '
+	};
+	// What to send for Alt, or Option on a Mac, with a key that types a character,
+	// if anything.
+	function alt_character(ev) {
+		// Many layouts need Option to type characters such as [ ] | { } @ and ~.
+		if(mac && ascii_symbol.test(ev.key))
+			return ev.key;
+		var c=letter(ev);
+		if(c)
+			return `\x1b${ev.shiftKey ? c.toUpperCase() : c}`;
+		if(mac) {
+			// Option changes what a key types, so go by the key's position.
+			c=us_keys[ev.code];
+			if(c)
+				return `\x1b${c[ev.shiftKey ? 1 : 0]}`;
+		} else if(ascii_symbol.test(ev.key) && !ev.code.startsWith('Numpad')) {
+			// The number pad is left alone: Windows enters characters with it.
+			return `\x1b${ev.key}`;
+		}
 	}
 	function send_key(ev,k) {
 		ev.preventDefault();
@@ -178,7 +219,20 @@ achilterm.Terminal_ctor=function(id,width,height) {
 	// to the browser, and characters then arrive as keypress events.
 	function keydown(ev) {
 		// A refused page leaves every key to the browser, so it can be reloaded.
-		if(refused || ev.metaKey || ev.isComposing || is_altgr(ev))
+		if(refused)
+			return;
+		if(ev.metaKey) {
+			tilde=false;
+			return;
+		}
+		if(tilde && !['Shift','Control','Alt','CapsLock'].includes(ev.key)) {
+			// As in other Mac programs, Space after Option-N types a tilde.
+			if(ev.code=='Space' && !ev.ctrlKey)
+				return send_key(ev,'~');
+			// Any other key means that Option-N was Alt-N, followed by that key.
+			queue('\x1bn');
+		}
+		if(ev.isComposing || is_altgr(ev))
 			return;
 		// While reconnecting, typing is ignored, so leave Ctrl-Shift-R to reload the
 		// page. F5 and Ctrl-R stay blocked: pressed from habit, they would lose a
@@ -194,12 +248,16 @@ achilterm.Terminal_ctor=function(id,width,height) {
 			else if(control_keys.hasOwnProperty(ev.key))
 				k=String.fromCharCode(control_keys[ev.key]);
 		} else if(ev.altKey) {
-			if(letter(ev))
-				k=`\x1b${letter(ev)}`;
-			else if(ev.key=='Backspace')
+			if(mac && ev.key=='Dead' && ev.code=='KeyN' && !ev.shiftKey) {
+				// The browser doesn't say what this key types, so wait for the next.
+				tilde=true;
+				ev.preventDefault();
+			} else if(ev.key=='Backspace')
 				k='\x1b\x7f'; // deletes a word in shells such as bash and zsh
 			else if(editing_keys.includes(ev.key))
 				k=special_keys[ev.key];
+			else
+				k=alt_character(ev);
 		} else if(special_keys.hasOwnProperty(ev.key)) {
 			k=special_keys[ev.key];
 		}
@@ -213,6 +271,10 @@ achilterm.Terminal_ctor=function(id,width,height) {
 			send_key(ev,'\r');
 		else if(ev.charCode)
 			send_key(ev,String.fromCodePoint(ev.charCode));
+	}
+	// A key pressed after leaving the window isn't what follows Option-N.
+	function forget_tilde() {
+		tilde=false;
 	}
 	// Reloading or coming back starts a new terminal, so have the browser ask
 	// before leaving one that may still be running.
@@ -239,6 +301,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 		document.onkeypress=keypress;
 		document.onkeydown=keydown;
 		window.addEventListener('beforeunload',confirm_leaving);
+		window.addEventListener('blur',forget_tilde);
 		timeout=window.setTimeout(update,100);
 	}
 	init();
