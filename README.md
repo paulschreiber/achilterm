@@ -203,6 +203,11 @@ Changelog
 
 -  Publish as ``achilterm-ng``
 
+-  Give commands the server's ``LANG``, ``LC_ALL`` and ``LC_CTYPE`` when they
+   name a UTF-8, ``C`` or ``POSIX`` locale, set the terminal's size before they
+   start, and fix logging in when the server is started with standard input or
+   output closed
+
 -  Show a new terminal's first output, accept large pastes, redraw after
    clicking Colors, and show the response to typing sooner
 

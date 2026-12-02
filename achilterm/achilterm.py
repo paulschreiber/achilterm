@@ -38,7 +38,6 @@ import re
 import secrets
 import selectors
 import signal
-import struct
 import sys
 import termios
 import threading
@@ -102,6 +101,8 @@ REQUEST_TIMEOUT = 30
 KILL_DELAY = 5
 # seconds to wait for output after sending input, before replying
 OUTPUT_WAIT = 0.02
+# locales whose text a terminal can show
+TERMINAL_LOCALE = re.compile(r"C|POSIX|(.*\.)?UTF-?8(@.*)?", re.IGNORECASE)
 # The sizes a terminal can have, and the usual one.
 WIDTHS = range(3, 256)
 HEIGHTS = range(3, 100)
@@ -631,7 +632,6 @@ class Multiplex:
                     "output": threading.Event(),
                 }
                 fcntl.fcntl(fd, fcntl.F_SETFL, os.O_NONBLOCK)
-                fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", h, w, 0, 0))
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             self.wake()  # to watch the new terminal
@@ -646,6 +646,8 @@ class Multiplex:
         """In a new terminal's process, run the command in its place."""
         name = "the command"
         try:
+            # Set the size here, so that the command never sees another.
+            termios.tcsetwinsize(1, (h, w))
             # The command starts with the usual handling of every signal, and none
             # blocked, whatever the server inherited or set, or Python chose, such
             # as ignoring broken pipes.
@@ -664,9 +666,12 @@ class Multiplex:
             elif os.getuid() == 0:
                 cmd = ["/bin/login"]
             else:
-                sys.stdout.write(gethostname() + " login: ")
-                sys.stdout.flush()
-                login = sys.stdin.readline().strip()
+                # Use the terminal's descriptors: sys.stdin and sys.stdout are
+                # None if the server started with them closed, and may hold
+                # what the server hasn't written yet.
+                os.write(1, f"{gethostname()} login: ".encode())
+                with open(0, "rb", closefd=False) as terminal:
+                    login = terminal.readline().decode(errors="replace").strip()
                 if re.match("^[0-9A-Za-z-_. ]+$", login):
                     cmd = ["ssh"]
                     cmd += ["-oPreferredAuthentications=keyboard-interactive,password"]
@@ -680,6 +685,13 @@ class Multiplex:
             env["LINES"] = str(h)
             env["TERM"] = "linux"
             env["PATH"] = os.environ.get("PATH", os.defpath)
+            # The server's locale, so that commands can use more than ASCII, but
+            # not one with another encoding, as the terminal only speaks UTF-8.
+            # In the C locale, Python itself sets LC_CTYPE to a UTF-8 one.
+            for variable in ("LANG", "LC_ALL", "LC_CTYPE"):
+                value = os.environ.get(variable, "")
+                if TERMINAL_LOCALE.fullmatch(value):
+                    env[variable] = value
             name = cmd[0]
             os.execvpe(cmd[0], cmd, env)
         except BaseException as error:  # noqa: BLE001 (say why, whatever it is)
