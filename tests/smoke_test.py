@@ -515,7 +515,9 @@ def check_stop(stop, ignored_by_command="HUP"):
             signal.signal(signum, handler)
 
     def send(session, keys):
-        return fetch(f"{base}u", terminal_query(session, keys))
+        # The whole screen, as the reply that started the terminal, which is
+        # discarded here, may already have shown the command's output.
+        return fetch(f"{base}u", terminal_query(session, keys, f=1))
 
     try:
         announced = announced_address(server)
@@ -732,7 +734,8 @@ def check_without_path():
     command = 'echo "path=$PATH"; sleep 30'
     with mock.patch.dict(os.environ), running_app(command) as app:
         del os.environ["PATH"]
-        send = functools.partial(app_screen, app, new_app_session(app))
+        # The whole screen: the reply that started the terminal may have shown it.
+        send = functools.partial(app_screen, app, new_app_session(app), f=1)
         wait_for_screen(send, "", re.escape(f"path={os.defpath}"))
 
 
