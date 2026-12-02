@@ -100,6 +100,8 @@ PORTS = range(65536)
 REQUEST_TIMEOUT = 30
 # Kill what's left of a closed terminal's command after this many seconds.
 KILL_DELAY = 5
+# seconds to wait for output after sending input, before replying
+OUTPUT_WAIT = 0.02
 # The sizes a terminal can have, and the usual one.
 WIDTHS = range(3, 256)
 HEIGHTS = range(3, 100)
@@ -576,6 +578,10 @@ class Multiplex:
         # when to kill each closed session's process group, until nothing is left
         self.ending = {}
         self.lock = threading.RLock()
+        # writing to this pipe ends the output thread's wait early
+        self.wake_read, self.wake_write = os.pipe()
+        os.set_blocking(self.wake_read, False)
+        os.set_blocking(self.wake_write, False)
         self.thread = threading.Thread(target=self.loop)
         self.alive = 1
         # synchronize methods
@@ -590,6 +596,7 @@ class Multiplex:
             "dump",
             "die",
             "run",
+            "wake",
         ]:
             orig = getattr(self, name)
             setattr(self, name, SynchronizedMethod(self.lock, orig))
@@ -620,11 +627,14 @@ class Multiplex:
                     # when the browser last asked for the screen, and how often
                     "seen": time.monotonic(),
                     "shown": 0,
+                    # set when there's output, or the session ends
+                    "output": threading.Event(),
                 }
                 fcntl.fcntl(fd, fcntl.F_SETFL, os.O_NONBLOCK)
                 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", h, w, 0, 0))
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            self.wake()  # to watch the new terminal
         except BaseException:
             # Whether setting up failed, or a handler raised when signals were let
             # through again, don't keep a terminal that nobody was given.
@@ -682,12 +692,22 @@ class Multiplex:
 
     def die(self):
         self.alive = 0
+        self.wake()
 
     def run(self):
         return self.alive
 
+    def wake(self):
+        """Have the output thread look again at what to wait for."""
+        if self.wake_write is not None:
+            # If the pipe is full, the thread is going to wake anyway.
+            with contextlib.suppress(BlockingIOError):
+                os.write(self.wake_write, b"\0")
+
     def watch(self, selector):
-        """Wait for each session's output, and for room for any pending input."""
+        """Wait for each session's output, for room for any pending input, and
+        to be woken."""
+        selector.register(self.wake_read, selectors.EVENT_READ)
         for key, proc in self.proc.items():
             events = selectors.EVENT_READ
             if proc["input"]:
@@ -699,6 +719,7 @@ class Multiplex:
         receiving the last screen, if that's to be kept."""
         proc = self.proc.pop(key, None)
         if proc:
+            proc["output"].set()  # there's no more to wait for
             if reason:
                 self.close_reasons[key] = reason
             if keep_screen:
@@ -778,6 +799,7 @@ class Multiplex:
         try:
             term = proc["term"]
             term.write(data)
+            proc["output"].set()
             reply = term.read()
             if reply:
                 self.proc_write(key, reply)
@@ -790,6 +812,20 @@ class Multiplex:
         if key in self.proc:
             self.proc[key]["input"] += s.encode("utf-8")
             self.proc_flush(key)
+            if self.proc[key]["input"]:
+                self.wake()  # to wait for room for the rest
+
+    def send_keys(self, key, keys):
+        """Send what was typed, and wait briefly for output, such as its echo.
+
+        This only makes a prompt reply likely: other output also ends the wait.
+        """
+        proc = self.proc.get(key)
+        if proc:
+            proc["output"].clear()
+            self.proc_write(key, keys)
+            # Not all input produces output, so don't wait long.
+            proc["output"].wait(OUTPUT_WAIT)
 
     def proc_flush(self, key):
         # The terminal may accept only part of a large input, such as a paste,
@@ -846,17 +882,24 @@ class Multiplex:
                 continue
             # A session may have ended while waiting. Its key no longer matches
             # anything, even if a new session has its file descriptor.
-            for item, events in ready:
+            # Only the wake pipe is watched without a session's key.
+            sessions = [(item, events) for item, events in ready if item.data]
+            if len(sessions) < len(ready):
+                os.read(self.wake_read, 65536)
+            for item, events in sessions:
                 if events & selectors.EVENT_WRITE:
                     self.proc_flush(item.data)
                 if events & selectors.EVENT_READ:
                     self.proc_read(item.data)
-            if any(events & selectors.EVENT_READ for item, events in ready):
+            if any(events & selectors.EVENT_READ for item, events in sessions):
                 time.sleep(0.002)
         # Requests may still be ending sessions while the server stops.
         with self.lock:
             for key in list(self.proc):
                 self.proc_close(key)
+            os.close(self.wake_read)
+            os.close(self.wake_write)
+            self.wake_write = None  # the number may be used again
         # Wait for the processes to end, but not forever for one that can't be
         # killed, such as a command running as another user.
         give_up = time.monotonic() + KILL_DELAY + 1
@@ -941,8 +984,8 @@ class AchilTerm:
                     refused = refuse(503, "The server is stopping.")
                     return refused(environ, start_response)
             if k:
-                self.multi.proc_write(session, k)
-            time.sleep(0.002)
+                self.multi.send_keys(session, k)
+            time.sleep(0.002)  # for the rest of the output
             # A page that lost a response asks for the whole screen again.
             dump = self.multi.dump(session, c, bool(req.POST.get("f")))
             if dump is False:
