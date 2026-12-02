@@ -2,6 +2,7 @@
 
 import contextlib
 import ctypes
+import fcntl
 import functools
 import gzip
 import io
@@ -688,7 +689,7 @@ def check_failed_start():
     failure = OSError("deliberate failure")
     with running_app("sleep 30") as app:
         with (
-            mock.patch("fcntl.ioctl", side_effect=failure),
+            mock.patch("fcntl.fcntl", side_effect=failure),
             unittest.TestCase().assertRaisesRegex(OSError, "deliberate"),
         ):
             app.multi.create()
@@ -737,6 +738,62 @@ def check_without_path():
         # The whole screen: the reply that started the terminal may have shown it.
         send = functools.partial(app_screen, app, new_app_session(app), f=1)
         wait_for_screen(send, "", re.escape(f"path={os.defpath}"))
+
+
+def check_environment():
+    """Commands get the server's locale, and a terminal of the size asked for."""
+    command = 'echo "$LANG,${LC_ALL-unset},$LC_CTYPE"; stty size; sleep 30'
+    locale = {"LANG": "en_CA.UTF-8", "LC_CTYPE": "C.UTF-8"}
+    # Not passed on, as the terminal couldn't show its text.
+    locale["LC_ALL"] = "en_CA.ISO-8859-1"
+    # A server that's slow after forking mustn't let the command see no size.
+    real_fcntl = fcntl.fcntl
+
+    def slow(*args):
+        time.sleep(0.2)
+        return real_fcntl(*args)
+
+    with mock.patch.dict(os.environ, locale), running_app(command) as app:
+        with mock.patch("fcntl.fcntl", slow):
+            session = new_app_session(app)
+        send = functools.partial(app_screen, app, session, f=1)
+        wait_for_screen(send, "", r"en_CA\.UTF-8,unset,C\.UTF-8\s+25 80 ")
+
+
+def check_closed_streams():
+    """Logging in works in a server started with standard input and output
+    closed."""
+    if os.getuid() == 0:
+        return  # root's terminals run /bin/login, which asks for itself
+    port = free_port()
+    base = f"http://127.0.0.1:{port}/"
+    shell = f'exec "$0" --port={port} <&- >&-'
+    server = subprocess.Popen(["/bin/sh", "-c", shell, COMMAND], stderr=subprocess.PIPE)
+    try:
+        assert wait_until(lambda: not connection_refused(port)), "no server"
+        url = f"{base}u"
+        session = new_session(url)
+
+        def send(keys):
+            return fetch(url, terminal_query(session, keys, f=1))
+
+        wait_for_screen(send, "", "login: ")
+        # A name that isn't allowed ends the session, once it has been read.
+        screens, query = [], terminal_query(session, "!\r", f=1)
+        for _ in range(50):
+            try:
+                screens.append(fetch(url, query))
+            except urllib.error.HTTPError as error:
+                assert error.code == 410, error.code
+                break
+            # Not the whole screen, which would keep an ended session open.
+            query = terminal_query(session)
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"the session didn't end: {screens[-1]}")
+        assert not any("couldn" in screen for screen in screens), screens
+    finally:
+        terminate(server)
 
 
 def check_announcement():
@@ -1116,6 +1173,8 @@ def main():
     check_last_output()
     check_failed_start()
     check_without_path()
+    check_environment()
+    check_closed_streams()
     check_sizes()
     check_content_types()
     check_stalled_requests()
