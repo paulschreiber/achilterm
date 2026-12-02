@@ -398,9 +398,9 @@ def check_output_fault():
         assert app.multi.thread.is_alive()
 
 
-def app_screen(app, session, keys=""):
+def app_screen(app, session, keys="", **extra):
     """Send keys to an application running here, and return its response."""
-    response = post(app, session, keys)
+    response = post(app, session, keys, **extra)
     response.decode_content()
     return response.text
 
@@ -940,6 +940,46 @@ def check_many_descriptors():
         resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
+def check_prompt_output():
+    """Output and large input mustn't wait for the output thread's next look."""
+
+    def appears(app, session, text, keys=""):
+        """Seconds until a terminal's screen shows the text."""
+        start = time.monotonic()
+        while time.monotonic() < start + 10:
+            if text in app_screen(app, session, keys, f=1):
+                return time.monotonic() - start
+            keys = ""
+            time.sleep(0.01)
+        raise AssertionError(f"{text!r} never appeared")
+
+    # The output thread looks again every second, so several new terminals would
+    # together wait much longer than this if creating one didn't wake it.
+    with running_app("printf ready; exec cat") as app:
+        waited = sum(appears(app, new_app_session(app), "ready") for _ in range(6))
+        assert waited < 2, f"new terminals' output took {waited:.1f} s"
+    command = "stty raw -echo; printf ready; head -c 200000 | wc -c; sleep 60"
+    with running_app(command) as app:
+        waited = 0
+        for _ in range(4):
+            session = new_app_session(app)
+            appears(app, session, "ready")
+            waited += appears(app, session, "200000", "x" * 200000)
+        assert waited < 2, f"large inputs took {waited:.1f} s"
+    # A reply to input waits for output that takes a moment to come. Allow much
+    # longer than usual, so that a busy machine doesn't fail this.
+    command = "stty -echo; printf ready; read x; sleep 0.2; echo answered; sleep 60"
+    patched = mock.patch("achilterm.achilterm.OUTPUT_WAIT", 5)
+    with patched, running_app(command) as app:
+        session = new_app_session(app)
+        appears(app, session, "ready")
+        start = time.monotonic()
+        screen = app_screen(app, session, "\r")
+        assert "answered" in screen, screen
+        # and no longer than that output takes
+        assert time.monotonic() - start < 4, "the reply waited too long"
+
+
 def screen_text(response):
     return "".join(ElementTree.fromstring(response.encode()).itertext())
 
@@ -1077,6 +1117,7 @@ def main():
     check_content_types()
     check_stalled_requests()
     check_many_descriptors()
+    check_prompt_output()
     check_announcement()
     print("smoke test passed")
 

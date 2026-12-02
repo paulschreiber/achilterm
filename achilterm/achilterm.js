@@ -7,6 +7,8 @@ achilterm.Terminal_ctor=function(id,width,height) {
 	// typed or pasted, and not yet sent
 	var keybuf='';
 	var sending=0;
+	// something was typed or changed that the next request is to carry
+	var pending=false;
 	// retrying after a lost connection, or refused by the server for good
 	var retrying=false;
 	var refused=false;
@@ -43,6 +45,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 		else
 			params.delete('c');
 		debug(`Color ${opt_color.className}`);
+		update_soon();
 	}
 	function do_paste(event) {
 		if(refused)
@@ -74,6 +77,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 			if(keybuf)
 				rmax=50;
 			keybuf='';
+			pending=false;
 			// After a lost response, ask for the whole screen again.
 			if(retrying)
 				params.set('f',1);
@@ -113,8 +117,9 @@ achilterm.Terminal_ctor=function(id,width,height) {
 								rmax=2000;
 						}
 						sending=0;
-						// Anything typed while waiting for this reply goes at once.
-						timeout=window.setTimeout(update,keybuf ? 1 : rmax);
+						// Anything typed or changed while waiting for this reply
+						// goes at once.
+						timeout=window.setTimeout(update,pending ? 1 : rmax);
 					} else if(!unnamed && ([0,200,408,429].includes(r.status) || r.status>=500)) {
 						// The server or the connection may only be away briefly. Sending
 						// part of what was typed could run the wrong command, so drop it.
@@ -135,6 +140,15 @@ achilterm.Terminal_ctor=function(id,width,height) {
 			r.send(params);
 		}
 	}
+	// Sends the next request now, or as soon as the reply to the last one arrives.
+	// While reconnecting, requests keep to their slower pace.
+	function update_soon() {
+		pending=true;
+		if(sending==0 && !retrying) {
+			window.clearTimeout(timeout);
+			timeout=window.setTimeout(update,1);
+		}
+	}
 	// Returns whether the input will be sent.
 	function queue(s) {
 		// Whatever is typed or pasted ends the wait that follows Option-N.
@@ -142,10 +156,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 		if(retrying || refused)
 			return false;
 		keybuf+=s;
-		if(sending==0) {
-			window.clearTimeout(timeout);
-			timeout=window.setTimeout(update,1);
-		}
+		update_soon();
 		return true;
 	}
 	// Keys that don't type a character, and what a Linux console sends for them.

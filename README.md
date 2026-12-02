@@ -203,6 +203,9 @@ Changelog
 
 -  Publish as ``achilterm-ng``
 
+-  Show a new terminal's first output, accept large pastes, redraw after
+   clicking Colors, and show the response to typing sooner
+
 -  Remove daemon mode and its ``-d``/``--daemon``, ``-P``/``--pidfile`` and
    ``-u``/``--uid`` options; run Achilterm under a service manager such as
    systemd, which also chooses the user it runs as
