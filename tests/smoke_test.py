@@ -241,7 +241,7 @@ def check_escape_sequences():
         assert (term.st, term.sb) == region, (sequence, term.st, term.sb)
 
     # Lines and characters are inserted and deleted within the region and row.
-    for sequence, rows in (
+    for sequence, expected in (
         ("[2;1H\x1b[L", "abcd ____ efgh ijkl"),
         ("[2;1H\x1b[2L", "abcd ____ ____ efgh"),
         ("[2;1H\x1b[999L", "abcd ____ ____ ____"),
@@ -254,9 +254,7 @@ def check_escape_sequences():
     ):
         term = Terminal(4, 4)
         term.write(f"abcdefghijklmnop\x1b{sequence}".encode())
-        text = "".join(chr(cell & 0xFFFFFF) for cell in term.scr).replace(" ", "_")
-        shown = " ".join(text[start : start + 4] for start in range(0, 16, 4))
-        assert shown == rows, (sequence, shown)
+        assert rows(term) == expected, (sequence, rows(term))
 
     numbers = ("", "0", "1", "3", "25", "26", "80", "81", "999")
     parts = ["a", "bbbbbbbbbbbb", "\n", "\r", "\t", "\x08", "\u20ac"]
@@ -284,6 +282,112 @@ def check_escape_sequences():
                 assert 0 <= term.cx < width and 0 <= term.cy < height, case
                 assert 0 <= term.st <= term.sb < height, case
             ElementTree.fromstring(term.dumphtml().encode())
+
+
+def rows(term):
+    """A terminal's rows of text, with underscores for spaces."""
+    text = "".join(chr(cell & 0xFFFFFF) for cell in term.scr).replace(" ", "_")
+    return " ".join(
+        text[start : start + term.width] for start in range(0, len(text), term.width)
+    )
+
+
+def check_screen_display():
+    """Output appears where, and how, a Linux console would put it."""
+
+    def run(output, width=4, height=4):
+        term = Terminal(width, height)
+        term.write(output.encode())
+        return term
+
+    # Starting from rows of letters, with the scroll region set to the middle two.
+    letters = "abcdefghijklmnop"
+    region = f"{letters}\x1b[2;3r"
+    for output, expected, cursor in (
+        # Setting the region moves the cursor home.
+        ("", "abcd efgh ijkl mnop", (0, 0)),
+        # Wrapping and newlines work above and below the region.
+        ("vwxyz", "vwxy zfgh ijkl mnop", (1, 1)),
+        ("\n!", "abcd !fgh ijkl mnop", (1, 1)),
+        ("\x1b[4;4HXY", "abcd efgh ijkl YnoX", (1, 3)),
+        ("\x1b[4;1H\n\n!", "abcd efgh ijkl !nop", (1, 3)),
+        # Only the bottom and top of the region scroll it.
+        ("\x1b[3;1H\n", "abcd ijkl ____ mnop", (0, 2)),
+        ("\x1b[3;1H\x1bM", "abcd efgh ijkl mnop", (0, 1)),
+        ("\x1b[2;1H\x1bM", "abcd ____ efgh mnop", (0, 1)),
+        ("\x1bM", "abcd efgh ijkl mnop", (0, 0)),
+        # Cursor up and down stop only at the screen's edges.
+        ("\x1b[3;1H\x1b[9A", "abcd efgh ijkl mnop", (0, 0)),
+        ("\x1b[2;1H\x1b[9B", "abcd efgh ijkl mnop", (0, 3)),
+        ("\x1b[A", "abcd efgh ijkl mnop", (0, 0)),
+        ("\x1b[4;1H\x1b[B", "abcd efgh ijkl mnop", (0, 3)),
+        # A region past the screen's end, and a private sequence, are ignored.
+        ("\x1b[4;3H\x1b[1;99r", "abcd efgh ijkl mnop", (2, 3)),
+        ("\x1b[4;3H\x1b[?1r", "abcd efgh ijkl mnop", (2, 3)),
+        # ESC D moves down a line, and ESC E to the start of the next.
+        ("\x1b[1;3H\x1bD", "abcd efgh ijkl mnop", (2, 1)),
+        ("\x1b[1;3H\x1bE", "abcd efgh ijkl mnop", (0, 1)),
+        # Missing numbers keep their places.
+        ("\x1b[;3H", "abcd efgh ijkl mnop", (2, 0)),
+        ("\x1b[3H", "abcd efgh ijkl mnop", (0, 2)),
+        ("\x1b[3;H", "abcd efgh ijkl mnop", (0, 2)),
+        ("\x1b[3;3H\x1b[0A\x1b[0D", "abcd efgh ijkl mnop", (1, 1)),
+        # A tab doesn't go past the last column.
+        ("\t\t!", "abc! efgh ijkl mnop", (3, 0)),
+    ):
+        term = run(region + output)
+        assert rows(term) == expected, (output, rows(term))
+        assert (term.cx, term.cy) == cursor, (output, term.cx, term.cy)
+
+    # After the last column, a wrap is due, unless the cursor is moved or the
+    # line edited first.
+    for sequence, expected in (
+        ("", "abcd !___"),
+        ("\x1b[m", "abcd !___"),
+        ("\x1b[4G", "abc! ____"),
+        ("\x1b[1d", "abc! ____"),
+        ("\x1b[A", "abc! ____"),
+        ("\x1b[K", "abc! ____"),
+        ("\x08", "ab!d ____"),
+        ("\x1bM", "___! abcd"),
+    ):
+        term = run(f"abcd{sequence}!", height=2)
+        assert rows(term) == expected, (sequence, rows(term))
+
+    # ESC[m resets colors and bold, as does an empty number among others.
+    for sequence in ("\x1b[m", "\x1b[0m", "\x1b[1;m"):
+        term = run(f"\x1b[1;31;44m{sequence}a")
+        assert term.scr[0] == run("a").scr[0], (sequence, hex(term.scr[0]))
+
+    # Titles don't show, however long, nor do palette settings.
+    title = "t" * 200
+    for sequence in (
+        f"\x1b]0;{title}\x07",
+        f"\x1b]2;{title}\x1b\\",
+        f"\x1b]0;{title}\r\n{title}\x18",
+        f"\x1b]0;{title}\x1b[m",
+        "\x1b]R",
+        "\x1b]P1aabbcc",
+        "\x1b]x",
+        # An unfinished sequence doesn't spoil the next.
+        "\x1b]\x1b[m",
+        "\x1b]P\x1b[m",
+        "\x1b[2\x18",
+        # choosing a character set
+        "\x1b)0",
+        "\x1b(B",
+        # other kinds of strings
+        f"\x1bP{title}\x1b\\",
+        f"\x1b_{title}\x07",
+        f"\x1b^{title}\x1b\\",
+    ):
+        term = run(f"a{sequence}b")
+        assert rows(term).startswith("ab__ ____"), (sequence, rows(term))
+
+    # The bottom-right cell is shown, in its own color.
+    screen = run("\x1b[4;4H\x1b[31mZ\x1b[H").dumphtml()
+    assert '<span class="f1 b0">Z</span></pre>' in screen, screen
+    assert screen_text(screen).splitlines() == ["    "] * 3 + ["   Z"], screen
 
 
 def post(app, session="", keys="", **extra):
@@ -1303,6 +1407,7 @@ def main():
     assert "Traceback" not in errors, errors
     check_access()
     check_escape_sequences()
+    check_screen_display()
     check_expiry()
     check_unused()
     check_output_fault()
