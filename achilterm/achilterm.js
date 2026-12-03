@@ -66,7 +66,6 @@ achilterm.Terminal_ctor=function(id,width,height) {
 		});
 	}
 	function update() {
-//		debug("ts: "+((new Date).getTime())+" rmax:"+rmax);
 		if(sending==0) {
 			sending=1;
 			sled.className='on';
@@ -89,7 +88,6 @@ achilterm.Terminal_ctor=function(id,width,height) {
 			// Shows the server that this request comes from its own page.
 			r.setRequestHeader('X-Achilterm','1');
 			r.onreadystatechange = function () {
-//				debug("xhr:"+((new Date).getTime())+" state:"+r.readyState+" status:"+r.status+" statusText:"+r.statusText);
 				if (r.readyState==4) {
 					sled.className='off';
 					var session=r.getResponseHeader('X-Achilterm-Session');
@@ -106,8 +104,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 							tilde=false;
 							debug('Reconnected. Check the last command: some input may be lost.');
 						}
-						var de=r.responseXML.documentElement;
-						if(de.tagName=="pre") {
+						if(screen.documentElement.tagName=="pre") {
                     					dterm.innerHTML = r.responseText;
 							div.classList.add('shown');
 							rmax=100;
@@ -254,8 +251,9 @@ achilterm.Terminal_ctor=function(id,width,height) {
 		if(ev.ctrlKey && ev.altKey) {
 			return;
 		} else if(ev.ctrlKey) {
-			if(letter(ev))
-				k=String.fromCharCode(letter(ev).charCodeAt(0)-96); // Ctrl-A..Z
+			var c=letter(ev);
+			if(c)
+				k=String.fromCharCode(c.charCodeAt(0)-96); // Ctrl-A..Z
 			else if(control_keys.hasOwnProperty(ev.key))
 				k=String.fromCharCode(control_keys[ev.key]);
 		} else if(ev.altKey) {

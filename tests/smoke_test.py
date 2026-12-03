@@ -1436,10 +1436,9 @@ def main():
             terminal("third")
 
             # A large paste must arrive complete.
-            terminal(
-                "third", "stty raw -echo; echo ready; head -c $((50000*2)) | wc -c\r"
-            )
-            time.sleep(1)
+            # The command line mustn't match: it's echoed before echo is off.
+            command = "stty raw -echo; echo ready$((1+1)); head -c $((50000*2)) | wc -c"
+            expect("third", command + "\r", "ready2")
             expect("third", "x" * 100000, "100000")
 
             # Split characters, invalid bytes and terminal queries in the output
