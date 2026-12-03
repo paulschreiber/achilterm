@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 
 """Achilterm is an AJAX web based terminal, very easy to install and to use.
 
@@ -1313,7 +1313,7 @@ def main():
         default=[],
         metavar="NAME",
         help="also accept requests for this host name; repeat for more "
-        "(default: only localhost)",
+        "(default: only localhost, 127.0.0.1 and ::1)",
     )
     args = parser.parse_args()
     if args.port not in PORTS:

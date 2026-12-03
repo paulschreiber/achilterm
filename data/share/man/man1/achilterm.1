@@ -8,7 +8,7 @@ javascript for client side.
 .br
 Achilterm supports Python 3.11 and above.
 .br
-It can use almost any web browser and even works through firewalls.
+It works with current web browsers.
 .br
 It runs in the foreground. To keep it running, use a service manager such as
 systemd. For a temporary server, nohup works on most systems, though some still
@@ -52,8 +52,8 @@ Close a terminal when no browser has asked for its screen for this many seconds
 closed after 90 seconds.
 .TP
 \fB\-\-allow\-host\fR=\fINAME\fR
-Also accept requests for this host name; repeat for more names. Only localhost
-is accepted otherwise.
+Also accept requests for this host name; repeat for more names. Only
+localhost, 127.0.0.1 and ::1 are accepted otherwise.
 
 .SH AUTHOR
 Florent Gallaire <fgallaire@gmail.com>

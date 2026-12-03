@@ -8,15 +8,15 @@ Achilterm
 Achilterm is written in Python (and some AJAX javascript for client
 side).
 
-Achilterm is **very simple to install** on Linux, MacOS X, FreeBSD,
-Solaris, cygwin and any Unix that runs Python.
+Achilterm is **very simple to install**. It runs on Unix systems such as
+Linux and macOS (tested on Linux).
 
 Achilterm is initially forked from Ajaxterm which was inspired by
 Anyterm.
 
 Achilterm was developed by Florent Gallaire <f@gallai.re>
 
-Original website: <https://f.gallai.re/achilterm>
+Original source: <https://github.com/fgallaire/achilterm>
 
 About achilterm-ng
 ------------------
@@ -74,7 +74,7 @@ To run Achilterm after installation:
 
     $ achilterm
 
-To run Achilterm from the source without installation:
+To run Achilterm from the source (this needs WebOb):
 
     $ ./achilterm/achilterm.py
 
@@ -126,14 +126,11 @@ Documentation and Caveats
 -  Achilterm requires WebOb 1.8.11 or later
 
 -  If run as root achilterm will run ``/bin/login``, otherwise it will run
-   ``ssh localhost``. To use an other command use the ``-c`` option.
+   ``ssh localhost``. To use another command, use the ``-c`` option.
 
--  By default Achilterm only listen at ``127.0.0.1:8022``. For remote
-   access, it is strongly recommended to use **https SSL/TLS**, and that
-   is simple to configure if you use the apache web server using
-   ``mod_proxy``.
-
-   Using ssl will also speed up achilterm (probably because of keepalive).
+-  By default Achilterm only listens at ``127.0.0.1:8022``. For remote
+   access, it is strongly recommended to use **HTTPS**, which is simple to
+   set up with the Apache web server and ``mod_proxy``, as shown below.
 
 Commandline usage
 -----------------
@@ -153,7 +150,7 @@ Commandline usage
       --timeout TIMEOUT     close a terminal not shown by a browser for this many
                             seconds (default: 300, at least 90)
       --allow-host NAME     also accept requests for this host name; repeat for
-                            more (default: only localhost)
+                            more (default: only localhost, 127.0.0.1 and ::1)
 
 Apache configuration example
 ----------------------------
@@ -166,8 +163,8 @@ Enable the modules it needs (on Debian or Ubuntu):
 
     $ sudo a2enmod ssl proxy proxy_http
 
-Achilterm only answers requests for ``localhost``, which is what Apache sends
-in this example. If your proxy passes on the public name instead, as with
+Apache sends ``localhost`` as the host name in this example, which Achilterm
+accepts by default. If your proxy passes on the public name instead, as with
 ``ProxyPreserveHost On``, start Achilterm with
 ``--allow-host=terminal.example.com``.
 
@@ -222,14 +219,13 @@ Changelog
 
 -  Don't change the current directory: commands now start in the directory
    Achilterm is run from, and ``AchilTerm`` finds a relative ``index_file``
-   there; ``AchilTerm`` also rejects a ``timeout`` that isn't a positive number,
-   and doesn't lose track of a process if a signal handler raises while its
-   terminal is starting
+   there; ``AchilTerm`` also doesn't lose track of a process if a signal handler
+   raises while its terminal is starting
 
 -  Give up on requests that take too long to arrive and on replies that aren't
    being read, don't print a traceback when a client resets its connection,
-   keep running in the background of a terminal set to ``tostop``, start
-   without looking up a host name, and limit the memory used for ended sessions
+   keep running in the background of a terminal set to ``tostop``, and start
+   without looking up a host name
 
 -  Give commands the server's ``LANG``, ``LC_ALL`` and ``LC_CTYPE`` when they
    name a UTF-8, ``C`` or ``POSIX`` locale, set the terminal's size before they
@@ -245,7 +241,8 @@ Changelog
 
 -  Remove Achiltermlite, the stripped-down page, and its ``-L``/``--lite``
    option; a custom ``--index`` page based on it must use ``achilterm.js`` and
-   ``achilterm.css`` instead
+   ``achilterm.css`` instead. Code creating ``AchilTerm`` can no longer pass
+   ``lite``, and must pass ``width`` and ``height`` by name
 
 -  Serve requests on threads, so an idle connection no longer blocks others
 
@@ -293,10 +290,6 @@ Changelog
 
 -  Reject a ``--port`` that isn't a number from 0 to 65535 with a usage error,
    instead of a traceback
-
--  Read ``--timeout`` as decimal, so ``0300`` means 300 rather than 192 and
-   forms such as ``0x12c`` are rejected, and keep a huge timeout from stopping
-   terminal output
 
 -  Accept only URL-encoded UTF-8 forms, as the page sends, in terminal
    requests
@@ -377,33 +370,16 @@ Changelog
 
 -  Move the project to GitHub
 
-Old versions
-------------
-
--  Achilterm 0.13 require Python 2.5 and above
-
-Older Achilterm versions only support latin1, if you use Ubuntu or any
-``LANG==en_US.UTF-8`` distribution don't forget to ``$ unset LANG``:
-
--  Achilterm 0.12 require WebOb >= 1.2 (use it with Python 2.6 and 2.7)
-
--  Achilterm 0.11 require WebOb < 1.0 (use it with Python 2.5)
-
 Compared to anyterm
 -------------------
 
--  There are no partial updates, achilterm updates either all the screen
-   or nothing. That make the code simpler and I also think it's faster.
-   HTTP replies are always gzencoded. When used in 80x25 mode, almost
-   all of them are below the 1500 bytes (size of an ethernet frame) and
-   we just replace the screen with the reply (no javascript string
-   handling).
+-  There are no partial updates: each reply is either the whole screen,
+   compressed with gzip, or nothing new, which keeps the code simple.
 
--  Achilterm polls the server for updates with an exponentially growing
-   timeout when the screen hasn't changed. The timeout is also resetted
-   as soon as a key is pressed. Anyterm blocks on a pending request and
-   use a parallel connection for keypresses. The anyterm approch is
-   better when there aren't any keypress.
+-  Achilterm polls the server for updates, waiting longer and longer, up
+   to two seconds, while the screen doesn't change, and sends a key press
+   at once. Anyterm instead keeps a request waiting and uses a second
+   connection for key presses, which is better when no keys are pressed.
 
 License
 -------
