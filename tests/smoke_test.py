@@ -34,6 +34,7 @@ from xml.etree import ElementTree
 import webob
 
 from achilterm.achilterm import (
+    CLUSTER_LENGTH,
     DEFAULT_TIMEOUT,
     MINIMUM_TIMEOUT,
     STOP_SIGNALS,
@@ -42,6 +43,7 @@ from achilterm.achilterm import (
     RequestHandler,
     Terminal,
     ThreadingWSGIServer,
+    char_width,
     requested_size,
 )
 
@@ -258,6 +260,7 @@ def check_escape_sequences():
 
     numbers = ("", "0", "1", "3", "25", "26", "80", "81", "999")
     parts = ["a", "bbbbbbbbbbbb", "\n", "\r", "\t", "\x08", "\u20ac"]
+    parts += ["\u4e2d", "\u4e2d" * 7, "\u0301"]
     parts += ["\x1b7", "\x1b8", "\x1bM", "\x1bc"]
     finals = "@ABCDEFGHJKLMPXacdefhlmrsu`"
     rng = random.Random(1)
@@ -281,7 +284,11 @@ def check_escape_sequences():
                 assert len(term.scr) == width * height, case
                 assert 0 <= term.cx < width and 0 <= term.cy < height, case
                 assert 0 <= term.st <= term.sb < height, case
-            ElementTree.fromstring(term.dumphtml().encode())
+            # Every row shown fills the screen's width exactly.
+            term.last_html = ""
+            for row in screen_text(term.dumphtml()).split("\n"):
+                cells = sum(map(char_width, row))
+                assert cells == width, (case, row)
 
 
 def rows(term):
@@ -388,6 +395,71 @@ def check_screen_display():
     screen = run("\x1b[4;4H\x1b[31mZ\x1b[H").dumphtml()
     assert '<span class="f1 b0">Z</span></pre>' in screen, screen
     assert screen_text(screen).splitlines() == ["    "] * 3 + ["   Z"], screen
+
+
+def check_wide_characters():
+    """Wide characters take two cells, and combining ones none."""
+    wide, accent = "\u4e2d", "\u0301"
+
+    def lines(output, width=4, height=2):
+        term = Terminal(width, height)
+        term.write(output.encode())
+        screen = term.dumphtml()
+        text = screen_text(screen).replace(" ", "_")
+        return " ".join(text.split("\n")), (term.cx, term.cy), screen
+
+    for output, expected, cursor in (
+        (f"a{wide}b", f"a{wide}b ____", (3, 0)),
+        (f"ab{wide}", f"ab{wide} ____", (3, 0)),
+        (f"ab{wide}c", f"ab{wide} c___", (1, 1)),
+        # It doesn't straddle lines.
+        (f"abc{wide}", f"abc_ {wide}__", (2, 1)),
+        # Writing over or erasing either half leaves the other blank.
+        (f"{wide}c\rx", "x_c_ ____", (1, 0)),
+        (f"{wide}c\x1b[2Gx", "_xc_ ____", (2, 0)),
+        (f"{wide}c\r\x1b[P", "_c__ ____", (0, 0)),
+        (f"a{wide}\x1b[2G\x1b[X", "a___ ____", (1, 0)),
+        (f"ab{wide}\r\x1b[@", "_ab_ ____", (0, 0)),
+        # Halves of different characters don't join.
+        (f"{wide}{wide}\x1b[2G\x1b[2P", "____ ____", (1, 0)),
+        # Combining characters take no cell.
+        (f"e{accent}x", f"e{accent}x__ ____", (2, 0)),
+        (f"{wide}{accent}x", f"{wide}{accent}x_ ____", (3, 0)),
+        (f"abcd{accent}e", f"abcd{accent} e___", (1, 1)),
+        # With nothing before it, one is dropped.
+        (f"{accent}a", "a___ ____", (1, 0)),
+    ):
+        shown, position, screen = lines(output)
+        assert (shown, position) == (expected, cursor), (output, shown, position)
+
+    # A wide character has its own two-cell span, which the cursor covers from
+    # either half.
+    for column in (1, 2):
+        screen = lines(f"{wide}{wide}\x1b[{column}G")[2]
+        assert f'<span class="f7 b1 w">{wide}</span>' in screen, screen
+        assert f'<span class="f7 b0 w">{wide}</span>' in screen, screen
+
+    # The request for a colored form is dropped from a one-cell character.
+    assert lines("\u2764\ufe0fx")[0] == "\u2764x__ ____"
+    assert lines("\U0001f600\ufe0f")[0] == "\U0001f600\ufe0f__ ____"
+
+    # What's kept for combined characters is limited.
+    term = Terminal(80, 25)
+    term.write(("a" + accent * 100).encode())
+    assert len(max(term.clusters, key=len)) == CLUSTER_LENGTH, term.clusters
+    # Those no longer on the screen are forgotten, so that new ones still show.
+    marks = [chr(n) for n in range(0x300, 0x370)]
+    term.write(f"\x1b[2;1He{accent}\x1b[H".encode())
+    for first in marks:
+        for second in marks:
+            for third in marks[:3]:
+                term.write(f"\ra{first}{second}{third}".encode())
+    assert len(term.clusters) <= term.max_clusters, len(term.clusters)
+    shown = screen_text(term.dumphtml()).split("\n")
+    assert shown[0].startswith(f"a{marks[-1]}{marks[-1]}{marks[2]} "), shown[0]
+    assert shown[1].startswith(f"e{accent} "), shown[1]
+    term.write(b"\x1bc")
+    assert not term.clusters and not term.cluster_codes
 
 
 def post(app, session="", keys="", **extra):
@@ -1408,6 +1480,7 @@ def main():
     check_access()
     check_escape_sequences()
     check_screen_display()
+    check_wide_characters()
     check_expiry()
     check_unused()
     check_output_fault()

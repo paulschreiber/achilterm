@@ -210,6 +210,9 @@ Changelog
 
 -  Publish as ``achilterm-ng``
 
+-  Give wide characters, such as Chinese ones and most emoji, two cells, and
+   show combining characters, such as accents, with the one before
+
 -  Show the bottom-right character; reset colors with ``ESC[m``; hide long
    window titles; and fix text wrapping, newlines, tabs, cursor movement and
    scroll regions in several cases
@@ -349,8 +352,7 @@ Changelog
    another user's terminal
 
 -  Fix characters beyond Latin-1 showing as other characters, and ignore
-   control characters that could stop the screen updating or reorder it; wide
-   and combining characters can still shift the rest of a line
+   control characters that could stop the screen updating or reorder it
 
 -  Fix output that stopped screen updates for every session, such as a split
    or invalid character, or a program asking the terminal to identify itself

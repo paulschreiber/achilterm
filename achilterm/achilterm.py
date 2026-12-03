@@ -47,6 +47,7 @@ import sys
 import termios
 import threading
 import time
+import unicodedata
 from importlib import metadata
 from socket import gethostname
 from socketserver import ThreadingMixIn
@@ -90,6 +91,37 @@ UNPRINTABLE = frozenset(
         ],
     )
 )
+
+
+# A cell holds a character's code, or one of these. The second cell of a wide
+# character holds no character of its own, and always follows the first.
+SECOND_HALF = 0
+# From here up, codes stand for characters followed by combining ones.
+FIRST_CLUSTER = 0x110000
+# the most characters in one cell
+CLUSTER_LENGTH = 16
+# Format characters that take a cell, unlike the rest, in the C library.
+VISIBLE_FORMATS = frozenset(
+    map(chr, [*range(0x600, 0x606), 0x6DD, 0x70F, 0x890, 0x891, 0x8E2])
+) | frozenset(
+    map(chr, [0xFFF9, 0xFFFA, 0xFFFB, 0x110BD, 0x110CD, *range(0x13430, 0x13440)])
+)
+
+
+def char_width(c):
+    """The cells a character takes, as programs expect: 0, 1 or 2."""
+    if c < "\u0300":
+        return 1
+    # combining marks, formatting characters, and the vowels and final
+    # consonants that join a Hangul syllable
+    if (
+        unicodedata.category(c) in ("Mn", "Me", "Cf")
+        and c not in VISIBLE_FORMATS
+        or "\u1160" <= c <= "\u11ff"
+        or "\ud7b0" <= c <= "\ud7ff"
+    ):
+        return 0
+    return 2 if unicodedata.east_asian_width(c) in "WF" else 1
 
 
 # Close a terminal when its browser hasn't asked for updates for this many
@@ -262,6 +294,13 @@ class Terminal:
 
     def reset(self, s=""):
         self.scr = array.array("q", [BLANK]) * (self.width * self.height)
+        # whether there may be a wide character to take care not to split
+        self.has_wide = False
+        # characters with combining ones, and their cell codes
+        self.clusters = []
+        self.cluster_codes = {}
+        # more than the screen can show, so that forgetting the rest makes room
+        self.max_clusters = 2 * self.width * self.height
         self.st = 0
         self.sb = self.height - 1
         self.cx_bak = self.cx = 0
@@ -281,7 +320,24 @@ class Terminal:
         pos = self.width * y + x
         self.scr[pos : pos + len(s)] = s
 
+    def is_second_half(self, position):
+        return self.scr[position] % (1 << CHAR_BITS) == SECOND_HALF
+
+    def split(self, position):
+        """Before cells on one side of a position change but not on the other,
+        blank a wide character that has a half on each side."""
+        if (
+            position % self.width
+            and position < len(self.scr)
+            and self.is_second_half(position)
+        ):
+            for half in (position - 1, position):
+                colors = self.scr[half] >> CHAR_BITS
+                self.scr[half] = colors << CHAR_BITS | ord(" ")
+
     def zero(self, y1, x1, y2, x2):
+        self.split(self.width * y1 + x1)
+        self.split(self.width * y2 + x2 + 1)
         w = self.width * (y2 - y1) + x2 - x1 + 1
         z = array.array("q", [BLANK]) * w
         self.scr[self.width * y1 + x1 : self.width * y2 + x2 + 1] = z
@@ -298,6 +354,8 @@ class Terminal:
         self.zero(y1, 0, y1 + n - 1, self.width - 1)
 
     def scroll_right(self, y, x, n):
+        self.split(self.width * y + x)
+        self.split(self.width * (y + 1) - n)  # what's pushed off the row
         self.poke(y, x + n, self.peek(y, x, y, self.width - n))
         self.zero(y, x, y, x + n - 1)
 
@@ -318,11 +376,66 @@ class Terminal:
             self.cx = r
 
     def echo(self, c):
-        if self.cl:
+        width = 1 if c < "\u0300" else char_width(c)  # quickly, for most text
+        if width == 0:
+            self.combine(c)
+            return
+        # A wide character that would straddle two lines goes on the next.
+        if self.cl or (width == 2 and self.cx == self.width - 1):
             self.cursor_down()
             self.cx = 0
-        self.scr[(self.cy * self.width) + self.cx] = self.sgr << CHAR_BITS | ord(c)
+        position = self.cy * self.width + self.cx
+        if width == 2:
+            self.has_wide = True
+        if self.has_wide:
+            self.split(position)
+            self.split(position + width)
+        colors = self.sgr << CHAR_BITS
+        self.scr[position] = colors | ord(c)
         self.cursor_right()
+        if width == 2:
+            self.scr[position + 1] = colors | SECOND_HALF
+            self.cursor_right()
+
+    def combine(self, c):
+        """Add a character that takes no cell to the one before the cursor."""
+        x = self.cx if self.cl else self.cx - 1
+        if x < 0:
+            return
+        position = self.cy * self.width + x
+        if self.is_second_half(position):
+            position -= 1
+        colors, code = divmod(self.scr[position], 1 << CHAR_BITS)
+        text = self.cell_text(code)
+        # This asks for a wider, colored form, which wouldn't fit one cell.
+        if c == "\ufe0f" and char_width(text[0]) == 1:
+            return
+        if len(text) < CLUSTER_LENGTH:
+            self.scr[position] = colors << CHAR_BITS | self.cluster_code(text + c)
+
+    def cluster_code(self, text):
+        """The cell code for a character followed by combining ones."""
+        code = self.cluster_codes.get(text)
+        if code is None:
+            if len(self.clusters) >= self.max_clusters:
+                self.forget_clusters()
+            code = self.cluster_codes[text] = FIRST_CLUSTER + len(self.clusters)
+            self.clusters.append(text)
+        return code
+
+    def forget_clusters(self):
+        """Keep only the clusters that are on the screen."""
+        old, self.clusters, self.cluster_codes = self.clusters, [], {}
+        for position, cell in enumerate(self.scr):
+            colors, code = divmod(cell, 1 << CHAR_BITS)
+            if code >= FIRST_CLUSTER:
+                code = self.cluster_code(old[code - FIRST_CLUSTER])
+                self.scr[position] = colors << CHAR_BITS | code
+
+    def cell_text(self, code):
+        if code < FIRST_CLUSTER:
+            return chr(code)
+        return self.clusters[code - FIRST_CLUSTER]
 
     def esc_0x08(self, s):
         if self.cx:
@@ -447,6 +560,8 @@ class Terminal:
 
     def csi_P(self, l):
         w, cx, cy = self.width, self.cx, self.cy
+        self.split(cy * w + cx)
+        self.split(cy * w + min(cx + l[0], w))
         end = self.peek(cy, cx, cy, w)
         self.csi_K([0])
         self.poke(cy, cx, end[l[0] :])
@@ -556,28 +671,42 @@ class Terminal:
         h = self.height
         w = self.width
         r = ""
-        span = ""
+        span = []
         span_bg, span_fg = -1, -1
+        cursor = self.cy * w + self.cx
+        if self.is_second_half(cursor):
+            cursor -= 1
+
+        def tag(text, extra=""):
+            classes = f"f{span_fg:d} b{span_bg:d}{extra}"
+            return f'<span class="{classes}">{html.escape(text)}</span>'
 
         def flush():
-            return f'<span class="f{span_fg:d} b{span_bg:d}">{html.escape(span)}</span>'
+            text = "".join(span)
+            span.clear()
+            return tag(text) if text else ""
 
         for i in range(h * w):
             colors, c = divmod(self.scr[i], 1 << CHAR_BITS)
-            if color:
-                bg, fg = divmod(colors, 256)
-            else:
-                bg, fg = 0, 7
-            if i == self.cy * w + self.cx:
-                bg, fg = 1, 7
-            if bg != span_bg or fg != span_fg:
-                if len(span):
+            # A wide character's second half is shown along with its first.
+            if c != SECOND_HALF:
+                if color:
+                    bg, fg = divmod(colors, 256)
+                else:
+                    bg, fg = 0, 7
+                if i == cursor:
+                    bg, fg = 1, 7
+                if bg != span_bg or fg != span_fg:
                     r += flush()
-                span = ""
-                span_bg, span_fg = bg, fg
-            span += chr(c)
+                    span_bg, span_fg = bg, fg
+                text = chr(c) if c < FIRST_CLUSTER else self.cell_text(c)
+                if i % w < w - 1 and self.is_second_half(i + 1):
+                    # a span of its own, two cells wide
+                    r += flush() + tag(text, " w")
+                else:
+                    span.append(text)
             if i % w == w - 1 and i < h * w - 1:
-                span += "\n"
+                span.append("\n")
         r += flush()
         r = f'<?xml version="1.0" encoding="UTF-8"?><pre class="term">{r}</pre>'
         if self.last_html == r:

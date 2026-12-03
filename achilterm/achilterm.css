@@ -38,6 +38,11 @@ pre.term {
 	/* Leave room for the buttons above even a very narrow screen. */
 	min-width: 20ch;
 }
+/* A wide character takes two cells, whatever its font's width. */
+pre.term span.w {
+	display: inline-block;
+	width: 2ch;
+}
 pre.term span.f0  { color: #000; }
 pre.term span.f1  { color: #b00; }
 pre.term span.f2  { color: #0b0; }
