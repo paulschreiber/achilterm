@@ -1,4 +1,4 @@
-achilterm={};
+var achilterm={};
 achilterm.Terminal_ctor=function(id,width,height) {
 	// The fields sent with every request. c asks for colors. s is the session ID:
 	// while it's empty, the server starts a new session and returns its ID.
@@ -254,7 +254,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 			var c=letter(ev);
 			if(c)
 				k=String.fromCharCode(c.charCodeAt(0)-96); // Ctrl-A..Z
-			else if(control_keys.hasOwnProperty(ev.key))
+			else if(Object.prototype.hasOwnProperty.call(control_keys, ev.key))
 				k=String.fromCharCode(control_keys[ev.key]);
 		} else if(ev.altKey) {
 			if(mac && ev.key=='Dead' && ev.code=='KeyN' && !ev.shiftKey) {
@@ -267,7 +267,7 @@ achilterm.Terminal_ctor=function(id,width,height) {
 				k=special_keys[ev.key];
 			else
 				k=alt_character(ev);
-		} else if(special_keys.hasOwnProperty(ev.key)) {
+		} else if(Object.prototype.hasOwnProperty.call(special_keys, ev.key)) {
 			k=special_keys[ev.key];
 		}
 		if(k!==undefined)
