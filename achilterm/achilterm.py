@@ -30,6 +30,7 @@ import fcntl
 import glob
 import gzip
 import html
+import io
 import logging
 import mimetypes
 import os
@@ -38,6 +39,7 @@ import re
 import secrets
 import selectors
 import signal
+import socketserver
 import sys
 import termios
 import threading
@@ -97,6 +99,15 @@ PORTS = range(65536)
 # Give up on a request after this many seconds of silence, whether or not any of
 # it has arrived. The page gives up on a reply sooner.
 REQUEST_TIMEOUT = 30
+# Stop reading a request that hasn't all arrived after this many seconds, even
+# if some of it keeps coming.
+REQUEST_DEADLINE = 60
+# A client must take each piece of a reply within REQUEST_TIMEOUT. Sending it all
+# in one call lets far more queue up, and then a slow reader doesn't make room in
+# time. With these pieces, 20 kB/s is enough (tried on Linux 6.6).
+REPLY_PIECE = 65536
+# how many ended sessions to remember the reason for
+CLOSE_REASONS = 1000
 # Kill what's left of a closed terminal's command after this many seconds.
 KILL_DELAY = 5
 # seconds to wait for output after sending input, before replying
@@ -553,6 +564,12 @@ class Terminal:
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
+    def server_bind(self):
+        # Unlike the usual, don't look up the address's name, which can take long.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+        self.setup_environ()
+
 
 class SynchronizedMethod:
     def __init__(self, lock, orig):
@@ -733,7 +750,7 @@ class Multiplex:
         if proc:
             proc["output"].set()  # there's no more to wait for
             if reason:
-                self.close_reasons[key] = reason
+                self.remember_reason(key, reason)
             if keep_screen:
                 # Wait for its page as long as before, counting from now.
                 proc.update(seen=time.monotonic(), sent=False)
@@ -747,6 +764,11 @@ class Multiplex:
                 except ProcessLookupError:  # it doesn't lead its group yet
                     os.kill(proc["pid"], signal.SIGTERM)
             self.ending[proc["pid"]] = time.monotonic() + KILL_DELAY
+
+    def remember_reason(self, key, reason):
+        self.close_reasons[key] = reason
+        if len(self.close_reasons) > CLOSE_REASONS:
+            del self.close_reasons[next(iter(self.close_reasons))]  # the oldest
 
     def reap(self):
         """Collect the processes of closed sessions, killing any that linger."""
@@ -875,7 +897,7 @@ class Multiplex:
             logger.exception("Closing a terminal whose screen couldn't be drawn")
             self.proc_close(key)
             self.last_screens.pop(key, None)
-            self.close_reasons[key] = "because of a server error"
+            self.remember_reason(key, "because of a server error")
             return False
 
     def loop(self):
@@ -1030,27 +1052,62 @@ class AchilTerm:
         return res(environ, start_response)
 
 
+class RequestReader(io.RawIOBase):
+    """A connection's incoming data, given up on if it stops or takes too long."""
+
+    def __init__(self, connection, timeout, deadline):
+        self.connection = connection
+        self.timeout = timeout
+        self.deadline = time.monotonic() + deadline
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the request took too long")
+        self.connection.settimeout(min(self.timeout, left))
+        return self.connection.recv_into(buffer)
+
+
 class RequestHandler(WSGIRequestHandler):
-    # Without this, a request that stops arriving keeps its thread waiting.
+    # Without these, a request that stops arriving, or only trickles in, keeps
+    # its thread waiting.
     timeout = REQUEST_TIMEOUT
+    deadline = REQUEST_DEADLINE
 
     def setup(self):
         super().setup()
+        self.rfile.close()
+        reader = RequestReader(self.connection, self.timeout, self.deadline)
+        self.rfile = io.BufferedReader(reader)
+
         send = self.wfile.write
 
-        def send_without_limit(data):
-            # The limit would apply to the whole of a reply, cutting off a large
-            # one on a slow connection.
-            self.connection.settimeout(None)
-            return send(data)
+        def send_in_pieces(data):
+            # A socket's timeout covers the whole of what's sent at once, which
+            # would cut off a large reply on a slow connection.
+            self.connection.settimeout(self.timeout)
+            with memoryview(data) as view:
+                try:
+                    for start in range(0, view.nbytes, REPLY_PIECE):
+                        send(view[start : start + REPLY_PIECE])
+                except TimeoutError as error:
+                    self.log_error("Reply timed out: %r", error)
+                    # which wsgiref takes as the client having left
+                    raise ConnectionAbortedError from error
+                return view.nbytes
 
-        self.wfile.write = send_without_limit
+        self.wfile.write = send_in_pieces
 
     def handle(self):
         try:
             super().handle()
         except TimeoutError as error:
             self.log_error("Request timed out: %r", error)
+        except ConnectionError as error:
+            self.log_error("Connection lost: %r", error)
 
 
 class NoLogWSGIRequestHandler(RequestHandler):
@@ -1144,6 +1201,9 @@ def main():
         signum for signum in STOP_SIGNALS if signal.getsignal(signum) != signal.SIG_IGN
     }
     signal.pthread_sigmask(signal.SIG_BLOCK, stop_signals)
+    # In the background of a terminal set to "tostop", writing to it would
+    # suspend the server.
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
     index_file = os.path.abspath(args.index_file) if args.index_file else None
     at = AchilTerm(
         args.cmd,
