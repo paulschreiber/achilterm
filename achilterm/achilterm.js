@@ -60,7 +60,7 @@ achilterm.Terminal_ctor = function (id, width, height) {
       },
       function () {
         debug("Clipboard access was denied");
-      }
+      },
     );
   }
   function update() {
@@ -125,7 +125,7 @@ achilterm.Terminal_ctor = function (id, width, height) {
             debug(
               unnamed
                 ? "The reply had no session ID. Check that no proxy removes it."
-                : r.responseText || `Connection error status:${r.status}`
+                : r.responseText || `Connection error status:${r.status}`,
             );
           }
         }
