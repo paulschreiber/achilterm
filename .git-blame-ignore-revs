@@ -1,3 +1,7 @@
 # Commits for git blame to skip.
 # Format the code with Ruff
 daba6d2019b3ca37681a51ffcff12abc0e6a9ca7
+# Format the JavaScript with Prettier
+01ff464cf60d1f49a1be2e8c0b174193cb555b18
+# Use Prettier's default trailing commas
+f91ca466089fa78a53a0747eeaba70622c20ac76
