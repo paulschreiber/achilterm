@@ -104,9 +104,11 @@ def refusal(url, data):
 
 def is_running(pid):
     ps = ["ps", "-o", "stat=", "-p", str(pid)]
-    state = subprocess.run(ps, capture_output=True, text=True, check=False).stdout
+    result = subprocess.run(ps, capture_output=True, text=True, check=False)
+    # It fails quietly when there's no such process.
+    assert result.returncode in (0, 1) and not result.stderr, result
     # An ended process stays as a zombie until it is collected.
-    return state.strip()[:1] not in ("", "Z")
+    return result.stdout.strip()[:1] not in ("", "Z")
 
 
 def buffered_environment():
@@ -690,7 +692,14 @@ def connection_refused(port):
 
 def check_stop(stop, ignored_by_command="HUP"):
     """Stopping the server with a signal closes its terminals."""
-    command = f"trap '' {ignored_by_command}; echo \"pid $$\"; exec sleep 60"
+    others = (signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ)
+    signals = (*STOP_SIGNALS, *others)
+    names = " ".join(signal.Signals(signum).name[3:] for signum in signals)
+    # A shell that survives sending itself a signal was started ignoring it.
+    command = (
+        f'for s in {names}; do sh -c "kill -s $s \\$\\$; echo survived $s"; done;'
+        f" trap '' {ignored_by_command}; echo \"pid $$\"; exec sleep 60"
+    )
     # Only Linux shows a process's signals this way.
     show_signals = sys.platform == "linux"
     if show_signals:
@@ -719,10 +728,10 @@ def check_stop(stop, ignored_by_command="HUP"):
         screen = screen_text(wait_for_screen(show, "", "pid [0-9]+"))
         pid = int(re.search("pid ([0-9]+)", screen)[1])
         # The command ignores and blocks no signals, whatever the server does.
+        assert "survived" not in screen, screen
         for name in ("SigIgn", "SigBlk") if show_signals else ():
             mask = int(re.search(f"{name}:\\s+([0-9a-f]+)", screen)[1], 16)
-            others = (signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ)
-            for signum in (*STOP_SIGNALS, *others):
+            for signum in signals:
                 assert not mask >> (signum - 1) & 1, (name, signum, hex(mask))
         # A second server can't use the same port, and mustn't hang.
         second = subprocess.run(

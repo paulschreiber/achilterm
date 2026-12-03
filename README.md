@@ -9,7 +9,7 @@ Achilterm is written in Python (and some AJAX javascript for client
 side).
 
 Achilterm is **very simple to install**. It runs on Unix systems such as
-Linux and macOS (tested on Linux).
+Linux and macOS (tested on both).
 
 Achilterm is initially forked from Ajaxterm which was inspired by
 Anyterm.
