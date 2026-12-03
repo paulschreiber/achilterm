@@ -73,6 +73,8 @@ body { background-color: #888; }
 	float: left;
 }
 p.source {
+	/* below the terminal, which floats */
+	clear: left;
 	margin: 4px;
 	font: 11px sans-serif;
 }
