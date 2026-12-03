@@ -56,7 +56,12 @@ To lint the code and check its formatting:
     $ uv run ruff check .
     $ uv run ruff format --check .
 
-To run the same checks, plus file cleanup, automatically before each commit:
+To run these and the other checks, including ESLint and Prettier for the
+JavaScript:
+
+    $ uv run pre-commit run --all-files
+
+To run them automatically before each commit:
 
     $ uv run pre-commit install
 
