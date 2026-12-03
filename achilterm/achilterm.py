@@ -206,16 +206,14 @@ class Terminal:
             "\x1b#8": None,
             "\x1b=": None,
             "\x1b>": None,
-            "\x1b(0": None,
-            "\x1b(A": None,
-            "\x1b(B": None,
             "\x1b[c": self.esc_da,
             "\x1b[0c": self.esc_da,
-            "\x1b]R": None,
             "\x1b7": self.esc_save,
             "\x1b8": self.esc_restore,
-            "\x1bD": None,
-            "\x1bE": None,
+            # ends a title or other string
+            "\x1b\\": None,
+            "\x1bD": self.esc_0x0a,
+            "\x1bE": self.esc_next_line,
             "\x1bH": None,
             "\x1bM": self.esc_ri,
             "\x1bN": None,
@@ -229,24 +227,38 @@ class Terminal:
         for k, v in self.esc_seq.items():
             if v == None:
                 self.esc_seq[k] = self.esc_ignore
-        # regex
-        d = {
-            r"\[\??([0-9;]*)([@ABCDEFGHJKLMPXacdefghlmnqrstu`])": self.csi_dispatch,
-            r"\]([^\x07]+)\x07": self.esc_ignore,
+        # Sequences matched by pattern, grouped by the character after ESC so
+        # that each is only tried on its own kind.
+        self.esc_re = {
+            "[": [
+                (
+                    r"\[(\??)([0-9;]*)([@ABCDEFGHJKLMPXacdefghlmnqrstu`])",
+                    self.csi_dispatch,
+                )
+            ],
+            "]": [
+                # a title or other such string, which is ignored
+                (r"\][0-9]", self.esc_string),
+                # setting a color of the palette, and anything else after ESC ]
+                (
+                    r"\]P(?:[0-9a-fA-F]{7}|[0-9a-fA-F]{0,6}[^0-9a-fA-F])",
+                    self.esc_ignore,
+                ),
+                (r"\][^0-9P]", self.esc_ignore),
+            ],
         }
-        self.esc_re = []
-        for k, v in d.items():
-            self.esc_re.append((re.compile("\x1b" + k), v))
+        self.other_re = [
+            # choosing a character set
+            (r"[()].", self.esc_ignore),
+            # other strings that are ignored
+            (r"[P_^]", self.esc_string),
+        ]
+        for patterns in (*self.esc_re.values(), self.other_re):
+            patterns[:] = [(re.compile("\x1b" + k), v) for k, v in patterns]
         # define csi sequences
-        self.csi_seq = {
-            "@": (self.csi_at, [1]),
-            "`": (self.csi_G, [1]),
-            "J": (self.csi_J, [0]),
-            "K": (self.csi_K, [0]),
-        }
+        self.csi_seq = {"@": self.csi_at, "`": self.csi_G}
         for i in [i[4] for i in dir(self) if i.startswith("csi_") and len(i) == 5]:
-            if i not in self.csi_seq:
-                self.csi_seq[i] = (getattr(self, "csi_" + i), [1])
+            self.csi_seq[i] = getattr(self, "csi_" + i)
 
     def reset(self, s=""):
         self.scr = array.array("q", [BLANK]) * (self.width * self.height)
@@ -257,6 +269,8 @@ class Terminal:
         self.cl = 0
         self.sgr = DEFAULT_SGR
         self.buf = ""
+        # in a title or other string, whose text is ignored
+        self.in_string = False
         self.outbuf = ""
         self.last_html = ""
 
@@ -288,14 +302,13 @@ class Terminal:
         self.zero(y, x, y, x + n - 1)
 
     def cursor_down(self):
-        if self.cy >= self.st and self.cy <= self.sb:
-            self.cl = 0
-            q, r = divmod(self.cy + 1, self.sb + 1)
-            if q:
-                self.scroll_up(self.st, self.sb)
-                self.cy = self.sb
-            else:
-                self.cy = r
+        self.cl = 0
+        # Only the bottom of the scroll region scrolls. Below it, the cursor
+        # stops at the bottom of the screen.
+        if self.cy == self.sb:
+            self.scroll_up(self.st, self.sb)
+        elif self.cy < self.height - 1:
+            self.cy += 1
 
     def cursor_right(self):
         q, r = divmod(self.cx + 1, self.width)
@@ -312,12 +325,13 @@ class Terminal:
         self.cursor_right()
 
     def esc_0x08(self, s):
-        self.cx = max(0, self.cx - 1)
+        if self.cx:
+            self.cx -= 1
+            self.cl = 0
 
     def esc_0x09(self, s):
-        x = self.cx + 8
-        q, _r = divmod(x, 8)
-        self.cx = (q * 8) % self.width
+        # to the next tab stop, or else the last column
+        self.cx = min((self.cx // 8 + 1) * 8, self.width - 1)
 
     def esc_0x0a(self, s):
         self.cursor_down()
@@ -325,6 +339,10 @@ class Terminal:
     def esc_0x0d(self, s):
         self.cl = 0
         self.cx = 0
+
+    def esc_next_line(self, s):
+        self.esc_0x0d(s)
+        self.cursor_down()
 
     def esc_save(self, s):
         self.cx_bak = self.cx
@@ -339,9 +357,14 @@ class Terminal:
         self.outbuf = "\x1b[?6c"
 
     def esc_ri(self, s):
-        self.cy = max(self.st, self.cy - 1)
+        self.cl = 0
         if self.cy == self.st:
             self.scroll_down(self.st, self.sb)
+        elif self.cy:
+            self.cy -= 1
+
+    def esc_string(self, *s):
+        self.in_string = True
 
     def esc_ignore(self, *s):
         pass
@@ -349,56 +372,54 @@ class Terminal:
     # 		print "term:ignore: %s"%repr(s)
     def csi_dispatch(self, seq, mo):
         # CSI sequences
-        s = mo.group(1)
-        c = mo.group(2)
+        private, s, c = mo.groups()
         f = self.csi_seq.get(c, None)
-        if f:
-            try:
-                l = [min(int(i), 1024) for i in s.split(";") if len(i) < 4]
-            except ValueError:
-                l = []
-            if len(l) == 0:
-                l = f[1]
-            f[0](l)
+        # A private one means something else, and none are handled.
+        if f and not private:
+            # A missing number is 0, which each sequence treats as its default.
+            l = [min(int(i or 0), 1024) for i in s.split(";")]
+            # For these, which count something, that is 1.
+            if c in "@ABCDEFLMPae":
+                l[0] = l[0] or 1
+            f(l)
+            # Moving or editing cancels a wrap that was due.
+            if c not in "chlmrs":
+                self.cl = 0
 
     # 		else:
     # 			print 'csi ignore',c,l
     def csi_at(self, l):
         self.scroll_right(self.cy, self.cx, min(l[0], self.width - self.cx))
 
+    # Up and down aren't limited by the scroll region, as on a Linux console.
+
     def csi_A(self, l):
-        self.cy = max(self.st, self.cy - l[0])
+        self.cy = max(0, self.cy - l[0])
 
     def csi_B(self, l):
-        self.cy = min(self.sb, self.cy + l[0])
+        self.cy = min(self.height - 1, self.cy + l[0])
 
     def csi_C(self, l):
         self.cx = min(self.width - 1, self.cx + l[0])
-        self.cl = 0
 
     def csi_D(self, l):
         self.cx = max(0, self.cx - l[0])
-        self.cl = 0
 
     def csi_E(self, l):
         self.csi_B(l)
         self.cx = 0
-        self.cl = 0
 
     def csi_F(self, l):
         self.csi_A(l)
         self.cx = 0
-        self.cl = 0
 
     def csi_G(self, l):
         self.cx = clamp(l[0], 1, self.width) - 1
 
     def csi_H(self, l):
-        if len(l) < 2:
-            l = [1, 1]
-        self.cx = clamp(l[1], 1, self.width) - 1
-        self.cy = clamp(l[0], 1, self.height) - 1
-        self.cl = 0
+        row, column = (l + [0])[:2]
+        self.cy = clamp(row, 1, self.height) - 1
+        self.cx = clamp(column, 1, self.width) - 1
 
     def csi_J(self, l):
         if l[0] == 0:
@@ -482,10 +503,11 @@ class Terminal:
     def csi_r(self, l):
         # A missing or zero number means the first or last row.
         top, bottom = (l + [0])[:2]
-        top = clamp(top, 1, self.height)
-        bottom = min(bottom or self.height, self.height)
-        if top < bottom:  # otherwise the sequence is invalid, and ignored
+        top = top or 1
+        bottom = bottom or self.height
+        if top < bottom <= self.height:  # otherwise it's invalid, and ignored
             self.st, self.sb = top - 1, bottom - 1
+            self.cx = self.cy = self.cl = 0
 
     def csi_s(self, l):
         self.esc_save(0)
@@ -502,7 +524,7 @@ class Terminal:
             self.esc_seq[e](e)
             self.buf = ""
         else:
-            for r, f in self.esc_re:
+            for r, f in self.esc_re.get(e[1:2], self.other_re):
                 mo = r.match(e)
                 if mo:
                     f(e, mo)
@@ -513,13 +535,17 @@ class Terminal:
     def write(self, s):
         s = self.decoder.decode(s)
         for i in s:
-            if len(self.buf) or (i in self.esc_seq):
+            if i not in UNPRINTABLE and not (self.buf or self.in_string):
+                self.echo(i)  # first, as most output is this
+            elif i in "\x18\x1a\x1b":
+                # ESC starts a sequence, and these abandon any under way.
+                self.in_string = False
+                self.buf = i if i == "\x1b" else ""
+            elif self.in_string:
+                self.in_string = i != "\x07"
+            elif self.buf or i in self.esc_seq:
                 self.buf += i
                 self.escape()
-            elif i == "\x1b":
-                self.buf += i
-            elif i not in UNPRINTABLE:
-                self.echo(i)
 
     def read(self):
         b = self.outbuf
@@ -532,6 +558,10 @@ class Terminal:
         r = ""
         span = ""
         span_bg, span_fg = -1, -1
+
+        def flush():
+            return f'<span class="f{span_fg:d} b{span_bg:d}">{html.escape(span)}</span>'
+
         for i in range(h * w):
             colors, c = divmod(self.scr[i], 1 << CHAR_BITS)
             if color:
@@ -540,14 +570,15 @@ class Terminal:
                 bg, fg = 0, 7
             if i == self.cy * w + self.cx:
                 bg, fg = 1, 7
-            if bg != span_bg or fg != span_fg or i == h * w - 1:
+            if bg != span_bg or fg != span_fg:
                 if len(span):
-                    r += f'<span class="f{span_fg:d} b{span_bg:d}">{html.escape(span)}</span>'
+                    r += flush()
                 span = ""
                 span_bg, span_fg = bg, fg
             span += chr(c)
-            if i % w == w - 1:
+            if i % w == w - 1 and i < h * w - 1:
                 span += "\n"
+        r += flush()
         r = f'<?xml version="1.0" encoding="UTF-8"?><pre class="term">{r}</pre>'
         if self.last_html == r:
             return '<?xml version="1.0"?><idem></idem>'

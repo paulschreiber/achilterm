@@ -210,6 +210,10 @@ Changelog
 
 -  Publish as ``achilterm-ng``
 
+-  Show the bottom-right character; reset colors with ``ESC[m``; hide long
+   window titles; and fix text wrapping, newlines, tabs, cursor movement and
+   scroll regions in several cases
+
 -  Answer 404 for a ``.js`` or ``.css`` file that doesn't exist, instead of
    sending the terminal page
 
