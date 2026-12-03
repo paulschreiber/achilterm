@@ -89,6 +89,13 @@ systems, though some still stop it when you log out:
 Run it as an unprivileged user rather than root, unless you want it to use
 ``/bin/login``.
 
+Run in a container
+------------------
+
+Don't run Achilterm as a container's first process, which has to collect the
+processes that terminals leave behind. Use an init such as ``tini``, as with
+``docker run --init``.
+
 Run with systemd
 ----------------
 
@@ -202,6 +209,11 @@ Changelog
 ### 0.30 (November 2026)
 
 -  Publish as ``achilterm-ng``
+
+-  Give up on requests that take too long to arrive and on replies that aren't
+   being read, don't print a traceback when a client resets its connection,
+   keep running in the background of a terminal set to ``tostop``, start
+   without looking up a host name, and limit the memory used for ended sessions
 
 -  Give commands the server's ``LANG``, ``LC_ALL`` and ``LC_CTYPE`` when they
    name a UTF-8, ``C`` or ``POSIX`` locale, set the terminal's size before they

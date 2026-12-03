@@ -7,12 +7,14 @@ import functools
 import gzip
 import io
 import os
+import pty
 import random
 import re
 import resource
 import select
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -922,29 +924,58 @@ def check_content_types():
 
 
 def check_stalled_requests():
-    """A silent request isn't waited for forever, but a slow reply isn't cut off."""
+    """A silent, trickled or reset request, and a client that stops reading, are
+    given up on, but a slow reply isn't cut off."""
     head = (
         b"POST /u HTTP/1.1\r\nHost: localhost\r\nX-Achilterm: 1\r\n"
         b"Content-Type: application/x-www-form-urlencoded\r\n"
         b"Content-Length: 100\r\n"
     )
     page = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
-    limit = 0.2
+    limit = 0.5
+    size = 2**25
 
-    def exchange_bytes(server, sent, pause=0):
-        """All that comes back, read after a pause."""
+    def exchange_bytes(server, sent, pause=0, between=0):
+        """All that comes back, read after a pause, and a megabyte at a time."""
         with socket.create_connection(server.server_address, timeout=10) as link:
             link.sendall(sent)
             time.sleep(pause)
+            reply = bytearray()
             with link.makefile("rb") as replies:
-                return replies.read()
+                while data := replies.read(2**20):
+                    reply += data
+                    time.sleep(between)
+            return bytes(reply)
+
+    def trickle(server):
+        """Seconds until a request sent a byte at a time is given up on."""
+        start = time.monotonic()
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            while time.monotonic() < start + 10:
+                try:
+                    link.sendall(b"G")
+                except OSError:
+                    break
+                if select.select([link], [], [], limit / 5)[0]:
+                    break
+        return time.monotonic() - start
+
+    def reset(server, sent):
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            link.sendall(sent)
+            time.sleep(0.1)
+            # closing with this resets the connection
+            linger = struct.pack("ii", 1, 0)
+            link.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+        time.sleep(0.1)
 
     with (
         mock.patch.object(RequestHandler, "timeout", limit),
+        mock.patch.object(RequestHandler, "deadline", limit * 3),
         running_app("sleep 30") as app,
     ):
         # Far more than the connection holds while nothing is being read.
-        app.files["index"] = "x" * 2**25
+        app.files["index"] = "x" * size
         for handler in (RequestHandler, NoLogWSGIRequestHandler):
             with (
                 mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
@@ -966,9 +997,17 @@ def check_stalled_requests():
                     ):
                         reply = exchange_bytes(server, sent)
                         assert reply[:13] == expected, (sent, reply)
-                    reply = exchange_bytes(server, page, pause=limit * 3)
-                    body = reply.partition(b"\r\n\r\n")[2]
-                    assert len(body) == 2**25, len(body)
+                    # These don't depend on logging, so one handler is enough.
+                    if handler is RequestHandler:
+                        # Longer altogether than either limit, but never stopping.
+                        reply = exchange_bytes(server, page, between=limit / 10)
+                        body = reply.partition(b"\r\n\r\n")[2]
+                        assert len(body) == size, len(body)
+                        reply = exchange_bytes(server, page, pause=limit * 3)
+                        assert len(reply) < size, "a reply nobody read was kept"
+                        assert trickle(server) < limit * 6, "a trickle was waited for"
+                    for sent in (b"POS", head, head + b"\r\ns="):
+                        reset(server, sent)
                 finally:
                     server.shutdown()
             errors = stderr.getvalue()
@@ -976,6 +1015,51 @@ def check_stalled_requests():
             # Requests are only logged if asked for.
             assert ("timed out" in errors) == (handler is RequestHandler), errors
         assert not app.multi.proc, "a stalled request started a terminal"
+
+
+def check_close_reasons():
+    """Only so many ended sessions are remembered."""
+    with running_app("sleep 30") as app:
+        with mock.patch("achilterm.achilterm.CLOSE_REASONS", 2):
+            for key in "abc":
+                app.multi.remember_reason(key, "because")
+        assert list(app.multi.close_reasons) == ["b", "c"], app.multi.close_reasons
+
+
+def check_no_name_lookup():
+    """Starting to listen doesn't wait for a name lookup."""
+    lookup = mock.patch("socket.getfqdn", side_effect=AssertionError("looked up"))
+    with lookup, ThreadingWSGIServer(("127.0.0.1", 0), RequestHandler) as server:
+        assert server.base_environ["SERVER_PORT"] == str(server.server_port)
+
+
+def check_background_output():
+    """A server in the background of a terminal set to "tostop" keeps running."""
+    port = free_port()
+    shell = 'stty tostop; set -m; "$0" --port="$1" & echo "pid $!."; sleep 60'
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            os.execv("/bin/bash", ["bash", "-c", shell, COMMAND, str(port)])
+        finally:
+            os._exit(127)
+    output = bytearray()
+
+    def announced():
+        if select.select([fd], [], [], 0)[0]:
+            output.extend(os.read(fd, 1024))
+        return b"Achilterm at" in output
+
+    try:
+        # Writing its address would have suspended it.
+        assert wait_until(announced, 20), output
+        assert fetch(f"http://127.0.0.1:{port}/")
+    finally:
+        if started := re.search(rb"pid (\d+)\.", output):
+            os.kill(int(started[1]), signal.SIGKILL)
+        os.kill(pid, signal.SIGKILL)
+        os.close(fd)
+        os.waitpid(pid, 0)
 
 
 def check_many_descriptors():
@@ -1178,6 +1262,9 @@ def main():
     check_sizes()
     check_content_types()
     check_stalled_requests()
+    check_close_reasons()
+    check_no_name_lookup()
+    check_background_output()
     check_many_descriptors()
     check_prompt_output()
     check_announcement()
