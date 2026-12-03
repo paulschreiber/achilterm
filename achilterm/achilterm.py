@@ -29,6 +29,7 @@ import concurrent.futures
 import contextlib
 import decimal
 import fcntl
+import functools
 import glob
 import gzip
 import html
@@ -235,30 +236,27 @@ class Terminal:
             "\x0b": self.esc_0x0a,
             "\x0c": self.esc_0x0a,
             "\x0d": self.esc_0x0d,
-            "\x1b#8": None,
-            "\x1b=": None,
-            "\x1b>": None,
+            "\x1b#8": self.esc_ignore,
+            "\x1b=": self.esc_ignore,
+            "\x1b>": self.esc_ignore,
             "\x1b[c": self.esc_da,
             "\x1b[0c": self.esc_da,
             "\x1b7": self.esc_save,
             "\x1b8": self.esc_restore,
             # ends a title or other string
-            "\x1b\\": None,
+            "\x1b\\": self.esc_ignore,
             "\x1bD": self.esc_0x0a,
             "\x1bE": self.esc_next_line,
-            "\x1bH": None,
+            "\x1bH": self.esc_ignore,
             "\x1bM": self.esc_ri,
-            "\x1bN": None,
-            "\x1bO": None,
+            "\x1bN": self.esc_ignore,
+            "\x1bO": self.esc_ignore,
             "\x1bZ": self.esc_da,
-            "\x1ba": None,
+            "\x1ba": self.esc_ignore,
             "\x1bc": self.reset,
-            "\x1bn": None,
-            "\x1bo": None,
+            "\x1bn": self.esc_ignore,
+            "\x1bo": self.esc_ignore,
         }
-        for k, v in self.esc_seq.items():
-            if v == None:
-                self.esc_seq[k] = self.esc_ignore
         # Sequences matched by pattern, grouped by the character after ESC so
         # that each is only tried on its own kind.
         self.esc_re = {
@@ -287,8 +285,16 @@ class Terminal:
         ]
         for patterns in (*self.esc_re.values(), self.other_re):
             patterns[:] = [(re.compile("\x1b" + k), v) for k, v in patterns]
-        # define csi sequences
-        self.csi_seq = {"@": self.csi_at, "`": self.csi_G}
+        # define csi sequences, starting with those that share a method
+        self.csi_seq = {
+            "@": self.csi_at,
+            "`": self.csi_G,
+            "a": self.csi_C,
+            "e": self.csi_B,
+            "f": self.csi_H,
+            "s": self.esc_save,
+            "u": self.esc_restore,
+        }
         for i in [i[4] for i in dir(self) if i.startswith("csi_") and len(i) == 5]:
             self.csi_seq[i] = getattr(self, "csi_" + i)
 
@@ -482,7 +488,6 @@ class Terminal:
     def esc_ignore(self, *s):
         pass
 
-    # 		print "term:ignore: %s"%repr(s)
     def csi_dispatch(self, seq, mo):
         # CSI sequences
         private, s, c = mo.groups()
@@ -499,8 +504,6 @@ class Terminal:
             if c not in "chlmrs":
                 self.cl = 0
 
-    # 		else:
-    # 			print 'csi ignore',c,l
     def csi_at(self, l):
         self.scroll_right(self.cy, self.cx, min(l[0], self.width - self.cx))
 
@@ -555,7 +558,7 @@ class Terminal:
             self.scroll_down(self.cy, self.sb, min(l[0], self.sb - self.cy + 1))
 
     def csi_M(self, l):
-        if self.cy >= self.st and self.cy <= self.sb:
+        if self.st <= self.cy <= self.sb:
             self.scroll_up(self.cy, self.sb, min(l[0], self.sb - self.cy + 1))
 
     def csi_P(self, l):
@@ -571,50 +574,22 @@ class Terminal:
         last = clamp(self.cx + l[0], self.cx + 1, self.width) - 1
         self.zero(self.cy, self.cx, self.cy, last)
 
-    def csi_a(self, l):
-        self.csi_C(l)
-
-    def csi_c(self, l):
-        #'\x1b[?0c' 0-8 cursor size
-        pass
-
     def csi_d(self, l):
         self.cy = clamp(l[0], 1, self.height) - 1
 
-    def csi_e(self, l):
-        self.csi_B(l)
-
-    def csi_f(self, l):
-        self.csi_H(l)
-
-    def csi_h(self, l):
-        if l[0] == 4:
-            pass
-
-    # 			print "insert on"
-    def csi_l(self, l):
-        if l[0] == 4:
-            pass
-
-    # 			print "insert off"
     def csi_m(self, l):
         for i in l:
-            if i == 0 or i == 39 or i == 49 or i == 27:
+            if i in (0, 27, 39, 49):
                 self.sgr = DEFAULT_SGR
             elif i == 1:
                 self.sgr = self.sgr | 0x0008
             elif i == 7:
                 self.sgr = 0x0700
-            elif i >= 30 and i <= 37:
-                c = i - 30
-                self.sgr = (self.sgr & 0xFF08) | c
-            elif i >= 40 and i <= 47:
-                c = i - 40
-                self.sgr = (self.sgr & 0x00FF) | (c << 8)
+            elif 30 <= i <= 37:
+                self.sgr = (self.sgr & 0xFF08) | (i - 30)
+            elif 40 <= i <= 47:
+                self.sgr = (self.sgr & 0x00FF) | ((i - 40) << 8)
 
-    # 			else:
-    # 				print "CSI sgr ignore",l,i
-    # 		print 'sgr: %r %x'%(l,self.sgr)
     def csi_r(self, l):
         # A missing or zero number means the first or last row.
         top, bottom = (l + [0])[:2]
@@ -624,16 +599,9 @@ class Terminal:
             self.st, self.sb = top - 1, bottom - 1
             self.cx = self.cy = self.cl = 0
 
-    def csi_s(self, l):
-        self.esc_save(0)
-
-    def csi_u(self, l):
-        self.esc_restore(0)
-
     def escape(self):
         e = self.buf
         if len(e) > 32:
-            # 			print "error %r"%e
             self.buf = ""
         elif e in self.esc_seq:
             self.esc_seq[e](e)
@@ -646,7 +614,6 @@ class Terminal:
                     self.buf = ""
                     break
 
-    # 		if self.buf=='': print "ESC %r\n"%e
     def write(self, s):
         s = self.decoder.decode(s)
         for i in s:
@@ -711,16 +678,7 @@ class Terminal:
         r = f'<?xml version="1.0" encoding="UTF-8"?><pre class="term">{r}</pre>'
         if self.last_html == r:
             return '<?xml version="1.0"?><idem></idem>'
-        else:
-            self.last_html = r
-            # 			print self
-            return r
-
-    def __repr__(self):
-        d = self.scr
-        r = ""
-        for i in range(self.height):
-            r += f"|{d[self.width * i : self.width * (i + 1)]}|\n"
+        self.last_html = r
         return r
 
 
@@ -734,14 +692,15 @@ class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         self.setup_environ()
 
 
-class SynchronizedMethod:
-    def __init__(self, lock, orig):
-        self.lock = lock
-        self.orig = orig
+def synchronized(method):
+    """Make a method hold its object's lock while it runs."""
 
-    def __call__(self, *l):
+    @functools.wraps(method)
+    def locked(self, *args):
         with self.lock:
-            return self.orig(*l)
+            return method(self, *args)
+
+    return locked
 
 
 class Multiplex:
@@ -768,23 +727,7 @@ class Multiplex:
         os.set_blocking(self.wake_read, False)
         os.set_blocking(self.wake_write, False)
         self.thread = threading.Thread(target=self.loop)
-        self.alive = 1
-        # synchronize methods
-        for name in [
-            "start_terminal",
-            "watch",
-            "proc_read",
-            "proc_write",
-            "proc_flush",
-            "expire",
-            "reap",
-            "dump",
-            "die",
-            "run",
-            "wake",
-        ]:
-            orig = getattr(self, name)
-            setattr(self, name, SynchronizedMethod(self.lock, orig))
+        self.alive = True
         self.thread.start()
 
     def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT):
@@ -810,6 +753,7 @@ class Multiplex:
         # is closed when it expires.
         return started.result()
 
+    @synchronized
     def start_terminal(self, w, h):
         if not self.alive:
             return None
@@ -906,13 +850,12 @@ class Multiplex:
             # This process is a copy of the server, and mustn't carry on as one.
             os._exit(127)
 
+    @synchronized
     def die(self):
-        self.alive = 0
+        self.alive = False
         self.wake()
 
-    def run(self):
-        return self.alive
-
+    @synchronized
     def wake(self):
         """Have the output thread look again at what to wait for."""
         if self.wake_write is not None:
@@ -920,6 +863,7 @@ class Multiplex:
             with contextlib.suppress(BlockingIOError):
                 os.write(self.wake_write, b"\0")
 
+    @synchronized
     def watch(self, selector):
         """Wait for each session's output, for room for any pending input, and
         to be woken."""
@@ -957,6 +901,7 @@ class Multiplex:
         if len(self.close_reasons) > CLOSE_REASONS:
             del self.close_reasons[next(iter(self.close_reasons))]  # the oldest
 
+    @synchronized
     def reap(self):
         """Collect the processes of closed sessions, killing any that linger."""
         now = time.monotonic()
@@ -991,6 +936,7 @@ class Multiplex:
             return min(self.timeout, MINIMUM_TIMEOUT)
         return self.timeout
 
+    @synchronized
     def expire(self):
         """Close the sessions that no browser is showing any more."""
         now = time.monotonic()
@@ -1001,6 +947,7 @@ class Multiplex:
             if now - proc["seen"] > self.idle_limit(proc):
                 del self.last_screens[key]
 
+    @synchronized
     def proc_read(self, key):
         proc = self.proc.get(key)
         if proc is None:
@@ -1029,6 +976,7 @@ class Multiplex:
             logger.exception("Closing a terminal whose output couldn't be handled")
             self.proc_close(key, "because of a server error")
 
+    @synchronized
     def proc_write(self, key, s):
         if key in self.proc:
             self.proc[key]["input"] += s.encode("utf-8")
@@ -1048,6 +996,7 @@ class Multiplex:
             # Not all input produces output, so don't wait long.
             proc["output"].wait(OUTPUT_WAIT)
 
+    @synchronized
     def proc_flush(self, key):
         # The terminal may accept only part of a large input, such as a paste,
         # so keep the rest until it can take more.
@@ -1062,6 +1011,7 @@ class Multiplex:
                 # which first reads the rest of its output.
                 proc["input"].clear()
 
+    @synchronized
     def dump(self, key, color=1, full=False):
         """The screen to send a session's page, or False if it has ended."""
         proc = self.proc.get(key)
@@ -1088,7 +1038,7 @@ class Multiplex:
             return False
 
     def loop(self):
-        while self.run():
+        while self.alive:
             self.expire()
             self.reap()
             # Unlike select(), poll() works with any number of descriptors.
