@@ -2,7 +2,9 @@
 
 import contextlib
 import ctypes
+import decimal
 import fcntl
+import fractions
 import functools
 import gzip
 import io
@@ -17,6 +19,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -698,32 +701,15 @@ def check_failed_start():
         assert not app.multi.proc, app.multi.proc
         assert wait_until(lambda: not app.multi.ending), app.multi.ending
 
-        # So is one whose caller is interrupted as signals are let through again.
-        real_sigmask, server_pid = signal.pthread_sigmask, os.getpid()
-
-        def interrupt(how, mask):
-            result = real_sigmask(how, mask)
-            # only here, not in the new process, which sets its own mask
-            if how == signal.SIG_SETMASK and os.getpid() == server_pid:
-                raise KeyboardInterrupt
-            return result
-
-        before = real_sigmask(signal.SIG_BLOCK, [])
-        with app.multi.lock:  # so that only create() can close the session
-            with (
-                mock.patch("signal.pthread_sigmask", interrupt),
-                unittest.TestCase().assertRaises(KeyboardInterrupt),
-            ):
-                app.multi.create()
-            assert not app.multi.proc, app.multi.proc
-        assert real_sigmask(signal.SIG_BLOCK, []) == before
-        assert wait_until(lambda: not app.multi.ending), app.multi.ending
-
 
 def check_failed_exec(failure, reason):
     server_pid = os.getpid()
     with running_app("true") as app:
-        with mock.patch("os.execvpe", side_effect=failure), app.multi.lock:
+        # Don't read the output before the first reply, which would discard it.
+        with (
+            mock.patch("os.execvpe", side_effect=failure),
+            mock.patch.object(app.multi, "proc_read"),
+        ):
             session = new_app_session(app)
             # The new process must never get back here.
             assert os.getpid() == server_pid
@@ -921,6 +907,78 @@ def check_content_types():
         # The browser names the character set; other clients may not.
         for content_type in (form, f"{form};charset=UTF-8", f"{form}; charset=utf8"):
             assert status(content_type) == 200, content_type
+
+
+def check_embedding():
+    """What an application that includes this one relies on."""
+    # A relative index file is found from the current directory, which stays so.
+    with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+        here = os.getcwd()
+        with open("page.html", "w") as page:
+            page.write("own page %(width)s")
+        with running_app('basename "$PWD"; sleep 30', "page.html") as app:
+            assert os.getcwd() == here, os.getcwd()
+            response = webob.Request.blank("/").get_response(app)
+            assert response.text == "own page 80", response.text
+            # Commands start there too.
+            send = functools.partial(app_screen, app, new_app_session(app), f=1)
+            wait_for_screen(send, "", re.escape(os.path.basename(here)))
+
+    # A missing script or style sheet isn't answered with the page.
+    with running_app("sleep 30") as app:
+        for path, expected in (
+            ("/achilterm.js", 200),
+            ("/achilterm.css", 200),
+            ("/missing.js", 404),
+            ("/some/where/missing.CSS", 404),
+            ("/", 200),
+            ("/anything", 200),
+        ):
+            response = webob.Request.blank(path).get_response(app)
+            assert response.status_code == expected, (path, response.status)
+
+    for timeout in ("300", None, 0, -1, float("nan")):
+        with unittest.TestCase().assertRaisesRegex(ValueError, "timeout must be"):
+            AchilTerm(timeout=timeout)
+    for timeout in (300, 0.5, fractions.Fraction(1, 2), decimal.Decimal(300)):
+        with running_app("sleep 30", timeout=timeout):
+            pass
+
+    # A signal sent while a terminal is being started, whose handler raises,
+    # mustn't leave its process unrecorded, whatever other threads there are.
+    real_fork, children = pty.fork, []
+
+    def fork_and_signal():
+        pid, fd = real_fork()
+        if pid:
+            children.append(pid)
+            os.kill(os.getpid(), signal.SIGUSR1)
+            time.sleep(0.1)  # time for the signal to be handled
+        return pid, fd
+
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt
+
+    old = signal.signal(signal.SIGUSR1, interrupt)
+    done = threading.Event()
+    other = threading.Thread(target=done.wait)  # which could take the signal
+    other.start()
+    try:
+        with running_app("sleep 30") as app:
+            with (
+                mock.patch("pty.fork", fork_and_signal),
+                unittest.TestCase().assertRaises(KeyboardInterrupt),
+            ):
+                app.multi.create()
+            # The terminal is recorded all the same, to be closed with the others.
+            assert wait_until(
+                lambda: [proc["pid"] for proc in app.multi.proc.values()] == children
+            ), (app.multi.proc, children)
+        assert wait_until(lambda: is_collected(children[0])), children
+    finally:
+        done.set()
+        other.join()
+        signal.signal(signal.SIGUSR1, old)
 
 
 def check_stalled_requests():
@@ -1261,6 +1319,7 @@ def main():
     check_closed_streams()
     check_sizes()
     check_content_types()
+    check_embedding()
     check_stalled_requests()
     check_close_reasons()
     check_no_name_lookup()
