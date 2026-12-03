@@ -210,6 +210,15 @@ Changelog
 
 -  Publish as ``achilterm-ng``
 
+-  Answer 404 for a ``.js`` or ``.css`` file that doesn't exist, instead of
+   sending the terminal page
+
+-  Don't change the current directory: commands now start in the directory
+   Achilterm is run from, and ``AchilTerm`` finds a relative ``index_file``
+   there; ``AchilTerm`` also rejects a ``timeout`` that isn't a positive number,
+   and doesn't lose track of a process if a signal handler raises while its
+   terminal is starting
+
 -  Give up on requests that take too long to arrive and on replies that aren't
    being read, don't print a traceback when a client resets its connection,
    keep running in the background of a terminal set to ``tostop``, start

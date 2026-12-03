@@ -25,7 +25,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import argparse
 import array
 import codecs
+import concurrent.futures
 import contextlib
+import decimal
 import fcntl
 import glob
 import gzip
@@ -33,6 +35,7 @@ import html
 import io
 import logging
 import mimetypes
+import numbers
 import os
 import pty
 import re
@@ -583,6 +586,10 @@ class SynchronizedMethod:
 
 class Multiplex:
     def __init__(self, cmd=None, timeout=DEFAULT_TIMEOUT):
+        # Checked now, as a wrong type would later stop all terminal output.
+        number = isinstance(timeout, (numbers.Real, decimal.Decimal))
+        if not number or not timeout > 0:
+            raise ValueError("timeout must be a positive number of seconds")
         self.cmd = cmd
         self.timeout = timeout
         # Sessions are keyed by an ID that the server chooses, too random to be
@@ -604,7 +611,7 @@ class Multiplex:
         self.alive = 1
         # synchronize methods
         for name in [
-            "create",
+            "start_terminal",
             "watch",
             "proc_read",
             "proc_write",
@@ -621,7 +628,29 @@ class Multiplex:
         self.thread.start()
 
     def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT):
-        """Start a terminal and return its session ID, or None while stopping."""
+        """Start a terminal and return its session ID, or None while stopping.
+
+        Don't call this while holding the lock, which another thread may need.
+        """
+        # Python runs signal handlers only on the main thread. Starting the
+        # terminal on another one means that a handler that raises can't leave a
+        # process that was never recorded.
+        if threading.current_thread() is not threading.main_thread():
+            return self.start_terminal(w, h)
+        started = concurrent.futures.Future()
+
+        def start():
+            try:
+                started.set_result(self.start_terminal(w, h))
+            except BaseException as error:  # noqa: BLE001 (raised by the caller)
+                started.set_exception(error)
+
+        threading.Thread(target=start).start()
+        # If a handler raises while waiting, the terminal that nobody was given
+        # is closed when it expires.
+        return started.result()
+
+    def start_terminal(self, w, h):
         if not self.alive:
             return None
         key = secrets.token_hex(16)
@@ -631,7 +660,6 @@ class Multiplex:
         mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])  # what's blocked now
         try:
             try:
-                # Blocking can run a waiting handler, which may raise.
                 signal.pthread_sigmask(signal.SIG_BLOCK, signal.valid_signals())
                 pid, fd = pty.fork()
                 if pid == 0:
@@ -653,8 +681,7 @@ class Multiplex:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             self.wake()  # to watch the new terminal
         except BaseException:
-            # Whether setting up failed, or a handler raised when signals were let
-            # through again, don't keep a terminal that nobody was given.
+            # Don't keep a terminal that nobody was given.
             self.proc_close(key)
             raise
         return key
@@ -956,13 +983,13 @@ class AchilTerm:
         # These go into the page's script, so must be sizes it can be given.
         width = whole_number(width, "width", WIDTHS)
         height = whole_number(height, "height", HEIGHTS)
-        os.chdir(os.path.normpath(os.path.dirname(__file__)))
+        directory = os.path.dirname(__file__)
         self.files = {}
         for i in ["css", "html", "js"]:
-            for j in glob.glob(f"*.{i}"):
-                with open(j) as f:
+            for j in glob.glob(f"*.{i}", root_dir=directory):
+                with open(os.path.join(directory, j)) as f:
                     self.files[j] = f.read()
-        with open(index_file or "achilterm.html") as f:
+        with open(index_file or os.path.join(directory, "achilterm.html")) as f:
             self.files["index"] = f.read() % {"width": width, "height": height}
         self.mime = mimetypes.types_map.copy()
         self.mime[".html"] = "text/html; charset=UTF-8"
@@ -1046,6 +1073,10 @@ class AchilTerm:
                     os.path.splitext(n)[1].lower(), "application/octet-stream"
                 )
                 res.write(self.files[n])
+            elif n.lower().endswith((".js", ".css")):
+                # The page in its place would be taken for a script or style sheet.
+                refused = refuse(404, "No such file.")
+                return refused(environ, start_response)
             else:
                 res.content_type = "text/html; charset=UTF-8"
                 res.write(self.files["index"])
@@ -1204,10 +1235,9 @@ def main():
     # In the background of a terminal set to "tostop", writing to it would
     # suspend the server.
     signal.signal(signal.SIGTTOU, signal.SIG_IGN)
-    index_file = os.path.abspath(args.index_file) if args.index_file else None
     at = AchilTerm(
         args.cmd,
-        index_file=index_file,
+        index_file=args.index_file,
         width=width,
         height=height,
         timeout=args.timeout,
