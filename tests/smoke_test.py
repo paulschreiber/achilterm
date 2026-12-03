@@ -694,16 +694,18 @@ def check_stop(stop, ignored_by_command="HUP"):
     """Stopping the server with a signal closes its terminals."""
     others = (signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ)
     signals = (*STOP_SIGNALS, *others)
-    names = " ".join(signal.Signals(signum).name[3:] for signum in signals)
-    # A shell that survives sending itself a signal was started ignoring it.
-    command = (
-        f'for s in {names}; do sh -c "kill -s $s \\$\\$; echo survived $s"; done;'
-        f" trap '' {ignored_by_command}; echo \"pid $$\"; exec sleep 60"
-    )
-    # Only Linux shows a process's signals this way.
-    show_signals = sys.platform == "linux"
-    if show_signals:
-        command = f"grep -E '^Sig(Ign|Blk)' /proc/self/status; {command}"
+    # Only Linux shows a process's signals this way. Elsewhere, have a shell send
+    # itself each one: dash, as bash always ignores SIGQUIT.
+    linux = sys.platform == "linux"
+    if linux:
+        report = "grep -E '^Sig(Ign|Blk)' /proc/self/status"
+    else:
+        names = " ".join(signal.Signals(signum).name[3:] for signum in signals)
+        report = (
+            f"for s in {names}; do /bin/dash -c 'kill -s $0 $$' $s;"
+            " echo status $s $?; done"
+        )
+    command = f"{report}; trap '' {ignored_by_command}; echo \"pid $$\"; exec sleep 60"
     # The server leaves a signal alone if it inherits ignoring it, as it does
     # SIGQUIT here, though its commands mustn't.
     inherited = {
@@ -728,11 +730,17 @@ def check_stop(stop, ignored_by_command="HUP"):
         screen = screen_text(wait_for_screen(show, "", "pid [0-9]+"))
         pid = int(re.search("pid ([0-9]+)", screen)[1])
         # The command ignores and blocks no signals, whatever the server does.
-        assert "survived" not in screen, screen
-        for name in ("SigIgn", "SigBlk") if show_signals else ():
-            mask = int(re.search(f"{name}:\\s+([0-9a-f]+)", screen)[1], 16)
+        if linux:
+            for name in ("SigIgn", "SigBlk"):
+                mask = int(re.search(f"{name}:\\s+([0-9a-f]+)", screen)[1], 16)
+                for signum in signals:
+                    assert not mask >> (signum - 1) & 1, (name, signum, hex(mask))
+        else:
             for signum in signals:
-                assert not mask >> (signum - 1) & 1, (name, signum, hex(mask))
+                # the status of a shell that the signal ended
+                name = signal.Signals(signum).name[3:]
+                ended = rf"status {name} {128 + signum}\b"
+                assert re.search(ended, screen), (name, screen)
         # A second server can't use the same port, and mustn't hang.
         second = subprocess.run(
             [COMMAND, f"--port={port}"], check=False, capture_output=True, timeout=10
