@@ -103,12 +103,10 @@ def refusal(url, data):
 
 
 def is_running(pid):
-    try:
-        with open(f"/proc/{pid}/stat") as stat:
-            # An ended process stays as a zombie until it is collected.
-            return stat.read().rpartition(")")[2].split()[0] != "Z"
-    except FileNotFoundError:
-        return False
+    ps = ["ps", "-o", "stat=", "-p", str(pid)]
+    state = subprocess.run(ps, capture_output=True, text=True, check=False).stdout
+    # An ended process stays as a zombie until it is collected.
+    return state.strip()[:1] not in ("", "Z")
 
 
 def buffered_environment():
@@ -589,7 +587,11 @@ def app_screen(app, session, keys="", **extra):
 
 def is_collected(pid):
     """Whether a process is gone altogether, not left as a zombie."""
-    return not os.path.exists(f"/proc/{pid}")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
 
 
 def wait_until(condition, seconds=5):
@@ -603,14 +605,22 @@ def wait_until(condition, seconds=5):
 
 def check_processes():
     """Closed terminals leave no processes behind, even ones that won't end."""
-    # Have orphans come to this process, as they do to the first in a container,
-    # so that they must be collected too.
+    with adopting_orphans(), mock.patch("achilterm.achilterm.KILL_DELAY", 1):
+        check_cleanup()
+
+
+@contextlib.contextmanager
+def adopting_orphans():
+    """Have orphans come to this process, as they do to the first in a container,
+    so that they must be collected too. Only Linux can ask for that."""
+    if sys.platform != "linux":
+        yield
+        return
     prctl = ctypes.CDLL(None).prctl
     set_child_subreaper = 36
     assert prctl(set_child_subreaper, 1, 0, 0, 0) == 0
     try:
-        with mock.patch("achilterm.achilterm.KILL_DELAY", 1):
-            check_cleanup()
+        yield
     finally:
         prctl(set_child_subreaper, 0, 0, 0, 0)
 
@@ -680,10 +690,11 @@ def connection_refused(port):
 
 def check_stop(stop, ignored_by_command="HUP"):
     """Stopping the server with a signal closes its terminals."""
-    command = (
-        f"grep -E '^Sig(Ign|Blk)' /proc/self/status; trap '' {ignored_by_command};"
-        ' echo "pid $$"; exec sleep 60'
-    )
+    command = f"trap '' {ignored_by_command}; echo \"pid $$\"; exec sleep 60"
+    # Only Linux shows a process's signals this way.
+    show_signals = sys.platform == "linux"
+    if show_signals:
+        command = f"grep -E '^Sig(Ign|Blk)' /proc/self/status; {command}"
     # The server leaves a signal alone if it inherits ignoring it, as it does
     # SIGQUIT here, though its commands mustn't.
     inherited = {
@@ -708,7 +719,7 @@ def check_stop(stop, ignored_by_command="HUP"):
         screen = screen_text(wait_for_screen(show, "", "pid [0-9]+"))
         pid = int(re.search("pid ([0-9]+)", screen)[1])
         # The command ignores and blocks no signals, whatever the server does.
-        for name in ("SigIgn", "SigBlk"):
+        for name in ("SigIgn", "SigBlk") if show_signals else ():
             mask = int(re.search(f"{name}:\\s+([0-9a-f]+)", screen)[1], 16)
             others = (signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ)
             for signum in (*STOP_SIGNALS, *others):
