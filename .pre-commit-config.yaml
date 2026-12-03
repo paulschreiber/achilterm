@@ -7,15 +7,35 @@ repos:
 
       - id: trailing-whitespace
         name: Enforce removal of trailing whitespace
-        exclude: '\.snap$'
 
       - id: mixed-line-ending
         args: [--fix=lf]
 
       - id: fix-byte-order-marker
 
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
     hooks:
       - id: ruff-check
       - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-eslint
+    rev: v10.15.0
+    hooks:
+      - id: eslint
+        files: \.(jsx?|[cm]js)$
+        types: [file]
+        additional_dependencies:
+          - eslint@10.15.0
+          - '@eslint/js@10.0.1'
+          - globals@17.14.0
+
+  - repo: https://github.com/JoC0de/pre-commit-prettier
+    rev: v3.10.1
+    hooks:
+      - id: prettier
+        files: \.(jsx?|[cm]js)$

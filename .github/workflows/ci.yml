@@ -26,6 +26,17 @@ jobs:
         # Run even if linting fails, to report both kinds of problem at once.
         if: ${{ !cancelled() }}
         run: uv run --no-sync ruff format --check --diff .
+      - name: Set up Node
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Run the other pre-commit hooks
+        if: ${{ !cancelled() }}
+        env:
+          # Ruff ran above.
+          SKIP: ruff-check,ruff-format
+        run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
   test:
     # Pull requests from this repository are already tested by the push.
