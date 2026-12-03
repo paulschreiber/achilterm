@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # Pushes to other branches are tested as pull requests, so that each runs once.
   push:
+    branches: [main]
   pull_request:
   workflow_call:
 
@@ -10,8 +12,6 @@ permissions:
 
 jobs:
   lint:
-    # Pull requests from this repository are already linted by the push.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,9 +38,7 @@ jobs:
           SKIP: ruff-check,ruff-format
         run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
-  test:
-    # Pull requests from this repository are already tested by the push.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+  smoke-test:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -65,3 +63,17 @@ jobs:
           uv venv /tmp/venv
           uv pip install --python /tmp/venv dist/*.whl
           cd /tmp && /tmp/venv/bin/python "$GITHUB_WORKSPACE/tests/smoke_test.py"
+
+  # The check that main requires. A skipped job would count as passing, so this
+  # one always runs, and fails unless every smoke test passed.
+  test:
+    needs: smoke-test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the smoke tests
+        env:
+          RESULT: ${{ needs.smoke-test.result }}
+        run: |
+          echo "smoke tests: $RESULT"
+          test "$RESULT" = success
