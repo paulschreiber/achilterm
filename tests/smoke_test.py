@@ -1435,6 +1435,11 @@ def main():
         for name in ("achilterm.js", "achilterm.css"):
             assert fetch(base + name), name
 
+        # Crawlers are asked to stay away. They only read a plain text file.
+        headers, robots = exchange(f"{base}robots.txt")
+        assert headers.get_content_type() == "text/plain", headers
+        assert robots == "User-agent: *\nDisallow: /\n", robots
+
         # Keystrokes must not be accepted in an address, which may be logged.
         assert status(f"{base}u?s=get&w=80&h=25&c=1&k=x") == 405
 

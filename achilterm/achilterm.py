@@ -1095,7 +1095,7 @@ class AchilTerm:
         height = whole_number(height, "height", HEIGHTS)
         directory = os.path.dirname(__file__)
         self.files = {}
-        for i in ["css", "html", "js"]:
+        for i in ["css", "html", "js", "txt"]:
             for j in glob.glob(f"*.{i}", root_dir=directory):
                 with open(os.path.join(directory, j)) as f:
                     self.files[j] = f.read()

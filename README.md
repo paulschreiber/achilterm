@@ -173,6 +173,13 @@ accepts by default. If your proxy passes on the public name instead, as with
 ``ProxyPreserveHost On``, start Achilterm with
 ``--allow-host=terminal.example.com``.
 
+Achilterm serves a ``robots.txt`` that asks crawlers not to fetch anything.
+Crawlers only look for it at the root of a host, so the example also passes
+``/robots.txt`` to Achilterm. Leave out the ``ProxyPassMatch`` line if the
+host serves other pages that search engines should find. Keep its ``^`` and
+``$``: access limits on ``/achilterm/`` don't cover other addresses passed to
+Achilterm. ``robots.txt`` itself doesn't restrict access.
+
 Add this virtual host, using your own server name and certificate:
 
     <VirtualHost *:443>
@@ -183,6 +190,8 @@ Add this virtual host, using your own server name and certificate:
         SSLCertificateKeyFile /etc/ssl/private/terminal.example.com.key
 
         RedirectMatch permanent "^/achilterm$" "/achilterm/"
+
+        ProxyPassMatch "^/robots\.txt$" "http://localhost:8022/robots.txt"
 
         <Location "/achilterm/">
             Require all granted
@@ -211,6 +220,8 @@ Changelog
 ### 0.30 (November 2026)
 
 -  Publish as ``achilterm-ng``
+
+-  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and
    show combining characters, such as accents, with the one before
