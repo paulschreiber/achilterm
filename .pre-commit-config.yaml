@@ -30,7 +30,7 @@ repos:
         files: \.(jsx?|[cm]js)$
         types: [file]
         additional_dependencies:
-          - eslint@10.15.0
+          - eslint@10.16.0
           - '@eslint/js@10.0.1'
           - globals@17.14.0
 
