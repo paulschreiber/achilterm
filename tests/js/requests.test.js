@@ -12,11 +12,16 @@ test("the first request asks for a new terminal", () => {
   assert.deepEqual(page.delays, [100]);
   const request = page.next();
   assert.equal(request.method, "POST");
-  assert.equal(request.url, "u");
+  assert.equal(request.url, "http://localhost:8022/u");
   assert.equal(request.headers["X-Achilterm"], "1");
   assert.equal(request.timeout, 15000);
   assert.deepEqual(request.fields, { s: "", w: "80", h: "25", c: "1", k: "" });
   assert.equal(page.light.className, "on");
+});
+
+test("requests go beside the page, without any password in its address", () => {
+  const page = loadPage({ baseURI: "https://user:secret@example.com/terminal/?x=1" });
+  assert.equal(page.next().url, "https://example.com/terminal/u");
 });
 
 test("a screen is shown, and its session used from then on", async () => {
