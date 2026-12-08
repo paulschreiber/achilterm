@@ -213,7 +213,7 @@ def clamp(value, low, high):
 
 
 def whole_number(value, name, allowed):
-    """A width or height as a number, if it is one of those allowed."""
+    """A value as a number, if it is one of those allowed."""
     with contextlib.suppress(ValueError):
         # In decimal, with any leading zeros, and without cutting off fractions.
         number = int(str(value))
