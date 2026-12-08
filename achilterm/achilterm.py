@@ -571,9 +571,9 @@ class Terminal:
             # For these, which count something, that is 1.
             if c in "@ABCDEFLMPae":
                 l[0] = l[0] or 1
-            f(l)
+            handled = f(l)
             # Moving or editing cancels a wrap that was due.
-            if c not in "chlmrs":
+            if c not in "chlmrs" and handled is not False:
                 self.cl = 0
 
     def csi_at(self, l):
@@ -614,8 +614,10 @@ class Terminal:
             self.zero(self.cy, self.cx, self.height - 1, self.width - 1)
         elif l[0] == 1:
             self.zero(0, 0, self.cy, self.cx)
-        elif l[0] == 2:
+        elif l[0] in (2, 3):  # 3 is for scrollback too, which there is none of
             self.zero(0, 0, self.height - 1, self.width - 1)
+        else:
+            return False
 
     def csi_K(self, l):
         if l[0] == 0:
@@ -624,13 +626,18 @@ class Terminal:
             self.zero(self.cy, 0, self.cy, self.cx)
         elif l[0] == 2:
             self.zero(self.cy, 0, self.cy, self.width - 1)
+        else:
+            return False
+
+    # Inserting and deleting lines moves those from the cursor's to the bottom of
+    # the scroll region, even if the cursor is above the region.
 
     def csi_L(self, l):
-        if self.cy < self.sb:
+        if self.cy <= self.sb:
             self.scroll_down(self.cy, self.sb, min(l[0], self.sb - self.cy + 1))
 
     def csi_M(self, l):
-        if self.st <= self.cy <= self.sb:
+        if self.cy <= self.sb:
             self.scroll_up(self.cy, self.sb, min(l[0], self.sb - self.cy + 1))
 
     def csi_P(self, l):

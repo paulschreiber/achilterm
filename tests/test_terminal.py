@@ -37,6 +37,30 @@ def test_escape_sequences():
         term.write(f"abcdefghijklmnop\x1b{sequence}".encode())
         assert rows(term) == expected, (sequence, rows(term))
 
+    # With a scroll region of the two middle rows.
+    for sequence, expected in (
+        ("[1;1H\x1b[M", "efgh ijkl ____ mnop"),
+        ("[1;1H\x1b[L", "____ abcd efgh mnop"),
+        ("[3;1H\x1b[M", "abcd efgh ____ mnop"),
+        ("[3;1H\x1b[L", "abcd efgh ____ mnop"),
+        ("[4;1H\x1b[M", "abcd efgh ijkl mnop"),
+        ("[4;1H\x1b[L", "abcd efgh ijkl mnop"),
+        ("[3J", "____ ____ ____ ____"),
+    ):
+        term = Terminal(4, 4)
+        term.write(f"abcdefghijklmnop\x1b[2;3r\x1b{sequence}".encode())
+        assert rows(term) == expected, (sequence, rows(term))
+
+    # An erase that isn't one doesn't cancel a wrap that's due, unlike others.
+    for sequence, expected in (
+        ("[5J", "abcd e___"),
+        ("[5K", "abcd e___"),
+        ("[1K", "___e ____"),
+    ):
+        term = Terminal(4, 2)
+        term.write(f"abcd\x1b{sequence}e".encode())
+        assert rows(term) == expected, (sequence, rows(term))
+
     numbers = ("", "0", "1", "3", "25", "26", "80", "81", "999")
     parts = ["a", "bbbbbbbbbbbb", "\n", "\r", "\t", "\x08", "\u20ac"]
     parts += ["\u4e2d", "\u4e2d" * 7, "\u0301"]
