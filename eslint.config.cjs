@@ -16,6 +16,10 @@ module.exports = [
     },
     rules: {
       "no-unused-vars": ["error", { vars: "all", args: "none" }],
+      "no-var": "error",
+      "prefer-const": "error",
+      "prefer-arrow-callback": "error",
+      eqeqeq: "error",
     },
   },
 ];
