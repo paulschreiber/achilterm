@@ -25,6 +25,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import argparse
 import array
 import codecs
+import collections
 import concurrent.futures
 import contextlib
 import decimal
@@ -34,7 +35,6 @@ import glob
 import gzip
 import html
 import io
-import itertools
 import logging
 import mimetypes
 import numbers
@@ -73,7 +73,8 @@ logger = logging.getLogger(__name__)
 # Unicode character, below its colors: 0xBBFF, a byte each for background and
 # foreground.
 CHAR_BITS = 24
-DEFAULT_SGR = 0x0007
+DEFAULT_FG = 7
+DEFAULT_SGR = DEFAULT_FG  # on a black background
 BLANK = DEFAULT_SGR << CHAR_BITS | ord(" ")
 
 # Characters that aren't shown: controls, some of which would make the XML sent
@@ -227,13 +228,14 @@ def console_rgb(index):
     if index < 232:
         cube = index - 16
         return tuple(n * 85 // 2 for n in (cube // 36, cube // 6 % 6, cube % 6))
-    return (index * 10 - 2312,) * 3
+    # As on the console, which keeps only the low byte of a larger number's.
+    return ((index * 10 - 2312) & 0xFF,) * 3
 
 
 class Pen(typing.NamedTuple):
     """How characters are drawn: colors as ANSI numbers, and attributes."""
 
-    fg: int = 7
+    fg: int = DEFAULT_FG
     bg: int = 0
     bold: bool = False
     reverse: bool = False
@@ -620,40 +622,39 @@ class Terminal:
 
     def csi_m(self, l):
         pen = self.pen
-        codes = iter(l)
-        for i in codes:
+        codes = collections.deque(l)
+        while codes:
+            i = codes.popleft()
             if i == 0:
                 pen = Pen()
             elif i == 1:
                 pen = pen._replace(bold=True)
-            elif i == 22:
+            elif i in (2, 22):  # 2 is half bright, which shows as normal
                 pen = pen._replace(bold=False)
             elif i in (7, 27):
                 pen = pen._replace(reverse=i == 7)
             elif 30 <= i <= 37:
                 pen = pen._replace(fg=i - 30)
             elif i == 39:
-                pen = pen._replace(fg=7)
+                pen = pen._replace(fg=DEFAULT_FG)
             elif 40 <= i <= 47:
                 pen = pen._replace(bg=i - 40)
             elif i == 49:
                 pen = pen._replace(bg=0)
             elif 90 <= i <= 97:
-                pen = pen.with_rgb(True, console_rgb(i - 90 + 8))
+                pen = pen._replace(fg=i - 90, bold=True)
             elif 100 <= i <= 107:
-                pen = pen.with_rgb(False, console_rgb(i - 100 + 8))
-            elif i in (38, 48):
-                # 5 and one of 256 colors, or 2 and red, green and blue. These
-                # numbers belong to this one, even if they aren't all there.
-                kind = next(codes, None)
-                if kind == 5:
-                    index = next(codes, None)
-                    if index is not None:
-                        pen = pen.with_rgb(i == 38, console_rgb(index & 0xFF))
-                elif kind == 2:
-                    rgb = tuple(n & 0xFF for n in itertools.islice(codes, 3))
-                    if len(rgb) == 3:
-                        pen = pen.with_rgb(i == 38, rgb)
+                pen = pen._replace(bg=i - 100)
+            elif i in (38, 48) and codes:
+                # 5 and one of 256 colors, or 2 and red, green and blue. As on
+                # the console, if too few numbers follow the 5 or 2, only it is
+                # used up.
+                kind = codes.popleft()
+                if kind == 5 and codes:
+                    pen = pen.with_rgb(i == 38, console_rgb(codes.popleft()))
+                elif kind == 2 and len(codes) >= 3:
+                    rgb = tuple(codes.popleft() & 0xFF for _ in range(3))
+                    pen = pen.with_rgb(i == 38, rgb)
         self.set_pen(pen)
 
     def csi_r(self, l):
@@ -667,11 +668,7 @@ class Terminal:
 
     def escape(self):
         e = self.buf
-        if len(e) > 64:
-            # Too long to keep. A control sequence still has to end where it
-            # does, so remember only that it's one that will be ignored.
-            self.buf = "\x1b[:" if e[1] == "[" else ""
-        elif e in self.esc_seq:
+        if e in self.esc_seq:
             self.esc_seq[e](e)
             self.buf = ""
         else:
@@ -681,6 +678,11 @@ class Terminal:
                     f(e, mo)
                     self.buf = ""
                     break
+            else:
+                if len(e) > 64:
+                    # Too long to keep. A control sequence still has to end
+                    # where it does, so remember only that it'll be ignored.
+                    self.buf = "\x1b[:" if e[1] == "[" else ""
 
     def write(self, s):
         s = self.decoder.decode(s)

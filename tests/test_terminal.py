@@ -173,9 +173,12 @@ def test_screen_display():
         ("38;5;244", (7, 0)),
         # red, green and blue
         ("38;2;0;170;0;48;2;200;200;0", (2, 3)),
-        # The numbers of an incomplete one aren't read as anything else.
+        ("38;5;256", (15, 0)),  # past the end, as the console has it
+        ("1;31;2", (1, 0)),
+        # If too few numbers follow, only the 5 or 2 is used up.
         ("38;5", (7, 0)),
-        ("38;2;1;4", (7, 0)),
+        ("38;2;1;31", (9, 0)),
+        ("48;9;31", (1, 0)),
         ("48;2;255;255;255;38;2;255;255;255", (15, 7)),
     ):
         cell = run(f"\x1b[{codes}ma").scr[0]
@@ -188,7 +191,9 @@ def test_screen_display():
         assert term.scr[0] == run("\x1b[1;31ma").scr[0], (save, hex(term.scr[0]))
 
     # A sequence too long to keep is still ignored as a whole.
-    assert rows(run(f"a\x1b[{'1;' * 100}mb")).startswith("ab__ "), "stray text"
+    for length in (*range(55, 75), *range(120, 135), 200):
+        term = run(f"a\x1b[{'1' * length}mbc")
+        assert rows(term).startswith("abc_ "), (length, rows(term))
 
     # Titles don't show, however long, nor do palette settings.
     title = "t" * 200
