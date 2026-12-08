@@ -12,7 +12,6 @@ import subprocess
 import tempfile
 import threading
 import time
-import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -160,7 +159,7 @@ def test_embedding():
         assert request.get_response(app).status_code == 200
 
     for timeout in ("300", None, 0, -1, float("nan"), decimal.Decimal("NaN")):
-        with unittest.TestCase().assertRaisesRegex(ValueError, "timeout must be"):
+        with pytest.raises(ValueError, match="timeout must be"):
             AchilTerm(timeout=timeout)
     for timeout in (300, 0.5, fractions.Fraction(1, 2), decimal.Decimal(300)):
         with running_app("sleep 30", timeout=timeout):
@@ -189,7 +188,7 @@ def test_embedding():
         with running_app("sleep 30") as app:
             with (
                 mock.patch("pty.fork", fork_and_signal),
-                unittest.TestCase().assertRaises(KeyboardInterrupt),
+                pytest.raises(KeyboardInterrupt),
             ):
                 app.multi.create()
             # The terminal is recorded all the same, to be closed with the others.

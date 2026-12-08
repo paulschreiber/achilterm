@@ -8,7 +8,6 @@ import signal
 import subprocess
 import sys
 import time
-import unittest
 from unittest import mock
 
 import pytest
@@ -211,7 +210,7 @@ def test_failed_start():
     with running_app("sleep 30") as app:
         with (
             mock.patch("fcntl.fcntl", side_effect=failure),
-            unittest.TestCase().assertRaisesRegex(OSError, "deliberate"),
+            pytest.raises(OSError, match="deliberate"),
         ):
             app.multi.create()
         assert not app.multi.proc, app.multi.proc
