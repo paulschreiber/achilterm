@@ -65,6 +65,26 @@ test("a pressed button gives up the focus", async () => {
   assert.deepEqual([page.colors.blurred, page.paste.blurred], [1, 1]);
 });
 
+test("holding a key that pressed a button sends nothing", async () => {
+  const page = await loadPage().start();
+  page.keydown({ key: "Enter", target: page.colors });
+  assert.equal(page.keypress({ key: "Enter", charCode: 13, repeat: true }).prevented, true);
+  // Pressed again, it's typed.
+  page.keypress({ key: "Enter", charCode: 13 });
+  assert.equal(page.next().fields.k, "\r");
+});
+
+test("pressing a button ends the wait that follows Option-N", async () => {
+  for (const option of ["colors", "paste"]) {
+    const page = await loadPage({ platform: "MacIntel" }).start();
+    page.keydown({ key: "Dead", code: "KeyN", altKey: true });
+    page[option].listeners.click();
+    page.keydown({ key: "a", code: "KeyA" });
+    page.type("a");
+    assert.equal(page.next().fields.k, "a");
+  }
+});
+
 test("keys that aren't handled are left to the browser", async () => {
   const page = await loadPage().start();
   for (const key of [{ key: "a" }, { key: "c", metaKey: true }]) {

@@ -64,11 +64,13 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   function do_color(event) {
-    release(opt_color);
     if (refused) {
+      release(opt_color);
       return;
     }
     set_color(opt_color.className === "off");
+    // after the change, so that a screen reader hears the new state
+    release(opt_color);
     if (opt_color.className === "on") {
       params.set("c", 1);
     } else {
@@ -367,9 +369,23 @@ achilterm.Terminal = function (id, width, height) {
     queue(k);
   }
 
-  // Enter and Space press a button that has the focus, as from a screen reader.
+  // Enter or Space is being held down after pressing a button.
+  let pressing = false;
+
+  // Whether a key is for a button that has the focus, as from a screen reader.
   function presses_button(ev) {
-    return (ev.target === opt_color || ev.target === opt_paste) && ["Enter", " "].includes(ev.key);
+    if (!["Enter", " "].includes(ev.key)) {
+      return false;
+    }
+    if (ev.target === opt_color || ev.target === opt_paste) {
+      pressing = true;
+    } else if (pressing && ev.repeat) {
+      // The button gave up the focus, but the repeats aren't for the terminal.
+      ev.preventDefault();
+    } else {
+      pressing = false;
+    }
+    return pressing;
   }
 
   // Special keys and Ctrl or Alt combinations. Anything not sent here is left
