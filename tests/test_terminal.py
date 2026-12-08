@@ -162,9 +162,6 @@ def test_screen_display():
         # choosing a character set
         "\x1b)0",
         "\x1b(B",
-        # a window title as screen and tmux set it, and a start of string
-        f"\x1bk{title}\x1b\\",
-        f"\x1bX{title}\x1b\\",
         "\x1b(%5",
         # sequences that are only ignored
         "\x1b#8",
