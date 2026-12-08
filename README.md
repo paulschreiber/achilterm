@@ -245,6 +245,9 @@ Changelog
 -  Show dim, italic, underlined and blinking text as the Linux console does,
    and erase with the current background color
 
+-  Fix inserting and deleting lines outside or at the edge of the scroll region,
+   and erasing with `ESC[3J`
+
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and
