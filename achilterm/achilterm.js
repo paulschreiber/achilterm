@@ -76,7 +76,8 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   // Where requests go. fetch refuses an address with a username and password,
-  // which a page's own may have. The browser still sends them.
+  // which a page's own may have. The browser still sends the login it used to
+  // load the page.
   const address = new URL("u", document.baseURI);
   address.username = "";
   address.password = "";
