@@ -14,6 +14,10 @@ function element() {
     listeners: {},
     classList: new Set(),
     append() {},
+    blurred: 0,
+    blur() {
+      this.blurred++;
+    },
     addEventListener(type, listener) {
       this.listeners[type] = listener;
     },
@@ -166,6 +170,7 @@ function loadPage({
       return requests.at(-1);
     },
     keydown: (properties) => key("onkeydown", properties),
+    keypress: (properties) => key("onkeypress", properties),
     // Typing a character that the browser reports with a keypress.
     type(text, target) {
       for (const character of text) {

@@ -52,8 +52,17 @@ test("Enter and Space press a focused button instead of being sent", async () =>
     assert.equal(page.keydown({ key, target: page.colors }).prevented, false);
   }
   page.type(" ", page.paste);
+  const enter = page.keypress({ key: "Enter", charCode: 13, target: page.paste });
+  assert.equal(enter.prevented, false);
   page.type("a", page.paste);
   assert.equal(page.next().fields.k, "a");
+});
+
+test("a pressed button gives up the focus", async () => {
+  const page = await loadPage().start();
+  page.colors.listeners.click();
+  page.paste.listeners.click();
+  assert.deepEqual([page.colors.blurred, page.paste.blurred], [1, 1]);
 });
 
 test("keys that aren't handled are left to the browser", async () => {
