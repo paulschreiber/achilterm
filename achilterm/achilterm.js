@@ -22,8 +22,8 @@ achilterm.Terminal = function (id, width, height) {
   const div = document.getElementById(id);
   const dstat = document.createElement("pre");
   const sled = document.createElement("span");
-  const opt_color = document.createElement("a");
-  const opt_paste = document.createElement("a");
+  const opt_color = document.createElement("button");
+  const opt_paste = document.createElement("button");
   const sdebug = document.createElement("span");
   const dterm = document.createElement("div");
 
@@ -40,8 +40,12 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   function opt_add(opt, name) {
+    opt.type = "button";
     opt.className = "off";
-    opt.innerHTML = ` ${name} `;
+    opt.textContent = ` ${name} `;
+    // A click mustn't move the focus to the button, which would then take the
+    // Space and Enter typed next.
+    opt.addEventListener("mousedown", (ev) => ev.preventDefault());
     dstat.append(opt, " ");
   }
 
@@ -50,6 +54,7 @@ achilterm.Terminal = function (id, width, height) {
       return;
     }
     opt_color.className = opt_color.className === "off" ? "on" : "off";
+    opt_color.ariaPressed = String(opt_color.className === "on");
     if (opt_color.className === "on") {
       params.set("c", 1);
     } else {
@@ -347,11 +352,16 @@ achilterm.Terminal = function (id, width, height) {
     queue(k);
   }
 
+  // Enter and Space press a button that has the focus, as from a screen reader.
+  function presses_button(ev) {
+    return (ev.target === opt_color || ev.target === opt_paste) && ["Enter", " "].includes(ev.key);
+  }
+
   // Special keys and Ctrl or Alt combinations. Anything not sent here is left
   // to the browser, and characters then arrive as keypress events.
   function keydown(ev) {
     // A refused page leaves every key to the browser, so it can be reloaded.
-    if (refused) {
+    if (refused || presses_button(ev)) {
       return;
     }
     if (ev.metaKey) {
@@ -406,7 +416,12 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   function keypress(ev) {
-    if (refused || ev.metaKey || ((ev.ctrlKey || ev.altKey) && !is_altgr(ev))) {
+    if (
+      refused ||
+      presses_button(ev) ||
+      ev.metaKey ||
+      ((ev.ctrlKey || ev.altKey) && !is_altgr(ev))
+    ) {
       return;
     }
     if (ev.key === "Enter") {
@@ -437,6 +452,7 @@ achilterm.Terminal = function (id, width, height) {
     dstat.append(sled, " ");
     opt_add(opt_color, "Colors");
     opt_color.className = "on";
+    opt_color.ariaPressed = "true";
     opt_add(opt_paste, "Paste");
     dstat.append(sdebug);
     dstat.className = "stat";
