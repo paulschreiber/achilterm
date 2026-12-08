@@ -38,7 +38,7 @@ jobs:
           SKIP: ruff-check,ruff-format
         run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
-  smoke-test:
+  run-tests:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -66,15 +66,15 @@ jobs:
           /tmp/venv/bin/python -m pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests"
 
   # The check that main requires. A skipped job would count as passing, so this
-  # one always runs, and fails unless every smoke test passed.
+  # one always runs, and fails unless every test passed.
   test:
-    needs: smoke-test
+    needs: run-tests
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Check the smoke tests
+      - name: Check the test results
         env:
-          RESULT: ${{ needs.smoke-test.result }}
+          RESULT: ${{ needs.run-tests.result }}
         run: |
-          echo "smoke tests: $RESULT"
+          echo "tests: $RESULT"
           test "$RESULT" = success

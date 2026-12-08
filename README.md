@@ -51,6 +51,10 @@ To run the development version:
 
     $ uv run achilterm
 
+To run the tests:
+
+    $ uv run pytest
+
 To lint the code and check its formatting:
 
     $ uv run ruff check .

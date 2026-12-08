@@ -12,6 +12,8 @@ import unittest
 from unittest import mock
 
 import pytest
+
+from achilterm.achilterm import STOP_SIGNALS
 from helpers import (
     COMMAND,
     announced_address,
@@ -31,8 +33,6 @@ from helpers import (
     wait_for_screen,
     wait_until,
 )
-
-from achilterm.achilterm import STOP_SIGNALS
 
 
 def test_processes():

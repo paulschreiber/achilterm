@@ -45,6 +45,10 @@ Issues = "https://github.com/paulschreiber/achilterm/issues"
 [project.scripts]
 achilterm = "achilterm.achilterm:main"
 
+[tool.ruff.lint.isort]
+# Imported by the tests from their own folder.
+known-first-party = ["achilterm", "helpers"]
+
 [tool.uv.build-backend]
 module-name = "achilterm"
 module-root = ""

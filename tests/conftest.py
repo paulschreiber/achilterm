@@ -4,6 +4,7 @@ import urllib.error
 from xml.etree import ElementTree
 
 import pytest
+
 from helpers import (
     fetch,
     new_session,
