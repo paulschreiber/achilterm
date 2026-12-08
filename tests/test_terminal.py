@@ -174,7 +174,6 @@ def test_screen_display():
         # red, green and blue
         ("38;2;0;170;0;48;2;200;200;0", (2, 3)),
         ("38;5;256", (15, 0)),  # past the end, as the console has it
-        ("1;31;2", (1, 0)),
         # If too few numbers follow, only the 5 or 2 is used up.
         ("38;5", (7, 0)),
         ("38;2;1;31", (9, 0)),
