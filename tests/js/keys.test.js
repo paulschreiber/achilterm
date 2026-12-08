@@ -68,6 +68,7 @@ test("a pressed button gives up the focus", async () => {
 test("holding a key that pressed a button sends nothing", async () => {
   const page = await loadPage().start();
   page.keydown({ key: "Enter", target: page.colors });
+  assert.equal(page.keydown({ key: "Enter", repeat: true }).prevented, true);
   assert.equal(page.keypress({ key: "Enter", charCode: 13, repeat: true }).prevented, true);
   // Pressed again, it's typed.
   page.keypress({ key: "Enter", charCode: 13 });
