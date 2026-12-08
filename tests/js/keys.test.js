@@ -1,0 +1,45 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+
+const { loadPage } = require("./page");
+
+// What the next request sends after the key is pressed.
+async function sent(key, platform) {
+  const page = await loadPage({ platform }).start();
+  page.keydown(key);
+  return page.next().fields.k;
+}
+
+for (const [name, key, expected] of [
+  ["Backspace", { key: "Backspace" }, "\x7f"],
+  ["Up", { key: "ArrowUp" }, "\x1b[A"],
+  ["F5", { key: "F5" }, "\x1b[[E"],
+  ["Ctrl-C", { key: "c", ctrlKey: true }, "\x03"],
+  ["Ctrl-[", { key: "[", ctrlKey: true }, "\x1b"],
+  ["Ctrl-C on a Cyrillic layout", { key: "с", code: "KeyC", ctrlKey: true }, "\x03"],
+  ["Alt-B", { key: "b", altKey: true }, "\x1bb"],
+  ["Alt-Backspace", { key: "Backspace", altKey: true }, "\x1b\x7f"],
+  ["Alt-Left", { key: "ArrowLeft", altKey: true }, "\x1b[D"],
+]) {
+  test(`${name} is sent`, async () => {
+    assert.equal(await sent(key), expected);
+  });
+}
+
+test("Option on a Mac types the symbols a layout needs it for", async () => {
+  assert.equal(await sent({ key: "[", altKey: true }, "MacIntel"), "[");
+});
+
+test("Space after Option-N types a tilde", async () => {
+  const page = await loadPage({ platform: "MacIntel" }).start();
+  page.keydown({ key: "Dead", code: "KeyN", altKey: true });
+  page.keydown({ key: " ", code: "Space" });
+  assert.equal(page.next().fields.k, "~");
+});
+
+test("keys that aren't handled are left to the browser", async () => {
+  const page = await loadPage().start();
+  for (const key of [{ key: "a" }, { key: "c", metaKey: true }]) {
+    assert.equal(page.keydown(key).prevented, false);
+  }
+});

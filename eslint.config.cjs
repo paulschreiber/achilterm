@@ -30,4 +30,13 @@ module.exports = [
       ],
     },
   },
+  {
+    files: ["tests/js/**/*.js"],
+    languageOptions: {
+      sourceType: "commonjs",
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
 ];

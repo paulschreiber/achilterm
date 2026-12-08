@@ -55,6 +55,10 @@ To run the tests:
 
     $ uv run pytest
 
+The terminal page's JavaScript has its own tests, which need Node:
+
+    $ node --test "tests/js/*.test.js"
+
 To lint the code and check its formatting:
 
     $ uv run ruff check .
