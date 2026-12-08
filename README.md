@@ -248,6 +248,9 @@ Changelog
 -  Fix inserting and deleting lines outside or at the edge of the scroll region,
    and erasing with `ESC[3J`
 
+-  Draw lines when a program shifts to the line-drawing character set, and make
+   Backspace erase whole characters at a line-buffered prompt
+
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and

@@ -246,7 +246,8 @@ def test_without_path():
 
 def test_environment():
     """Commands get the server's locale, and a terminal of the size asked for."""
-    command = 'echo "$LANG,${LC_ALL-unset},$LC_CTYPE"; stty size; sleep 30'
+    command = 'echo "$LANG,${LC_ALL-unset},$LC_CTYPE"; stty size; '
+    command += "stty -a | grep -o -e '-*iutf8'; sleep 30"
     locale = {"LANG": "en_CA.UTF-8", "LC_CTYPE": "C.UTF-8"}
     # Not passed on, as the terminal couldn't show its text.
     locale["LC_ALL"] = "en_CA.ISO-8859-1"
@@ -261,4 +262,4 @@ def test_environment():
         with mock.patch("fcntl.fcntl", slow):
             session = new_app_session(app)
         send = functools.partial(app_screen, app, session, f=1)
-        wait_for_screen(send, "", r"en_CA\.UTF-8,unset,C\.UTF-8\s+25 80 ")
+        wait_for_screen(send, "", r"en_CA\.UTF-8,unset,C\.UTF-8\s+25 80\s+iutf8 ")
