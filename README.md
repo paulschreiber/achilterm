@@ -188,6 +188,11 @@ host serves other pages that search engines should find. Keep its ``^`` and
 ``$``: access limits on ``/achilterm/`` don't cover other addresses passed to
 Achilterm. ``robots.txt`` itself doesn't restrict access.
 
+**Protect every address that your proxy passes to Achilterm.** Achilterm
+treats any address ending in ``/u`` as a terminal request, whatever comes
+before it, so access limits on one location don't protect a terminal reached
+through another.
+
 Add this virtual host, using your own server name and certificate:
 
     <VirtualHost *:443>
