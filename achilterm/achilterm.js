@@ -38,6 +38,8 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   function do_color(event) {
+    // A click ends the wait that follows Option-N.
+    forget_tilde();
     if (refused) {
       return;
     }
@@ -47,11 +49,15 @@ achilterm.Terminal = function (id, width, height) {
     } else {
       params.delete("c");
     }
-    debug(`Color ${opt_color.className}`);
+    // While reconnecting, keep saying that typing is ignored.
+    if (!retrying) {
+      debug(`Color ${opt_color.className}`);
+    }
     update_soon();
   }
 
   function do_paste(event) {
+    forget_tilde();
     if (refused) {
       return;
     }

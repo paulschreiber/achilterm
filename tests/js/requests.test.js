@@ -149,6 +149,14 @@ test("the Colors option changes what is asked for", async () => {
   assert.equal(page.next().fields.c, undefined);
 });
 
+test("the Colors option leaves the lost connection message", async () => {
+  const page = await loadPage().start();
+  await page.next().fail();
+  const message = page.message;
+  page.colors.listeners.click();
+  assert.equal(page.message, message);
+});
+
 test("pasted line breaks are sent as Enter", async () => {
   const clipboard = { readText: () => Promise.resolve("a\r\nb\n") };
   const page = await loadPage({ clipboard }).start();

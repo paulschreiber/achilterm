@@ -253,6 +253,9 @@ Changelog
 -  Fix inserting and deleting lines outside or at the edge of the scroll region,
    and erasing with `ESC[3J`
 
+-  Keep showing that the connection is lost when Colors is clicked, and stop
+   waiting after Option-N when Colors or Paste is clicked
+
 -  Draw lines when a program shifts to the line-drawing character set, and make
    Backspace erase whole characters at a line-buffered prompt
 
