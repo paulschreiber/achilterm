@@ -232,13 +232,16 @@ def console_rgb(index):
     return ((index * 10 - 2312) & 0xFF,) * 3
 
 
+# the codes that select each intensity
+BOLD, DIM, NORMAL = 1, 2, 22
+
+
 class Pen(typing.NamedTuple):
     """How characters are drawn: colors as ANSI numbers, and attributes."""
 
     fg: int = DEFAULT_FG
     bg: int = 0
-    bold: bool = False
-    dim: bool = False  # at most one of these two
+    intensity: int = NORMAL
     italic: bool = False
     underline: bool = False
     blink: bool = False
@@ -252,7 +255,7 @@ class Pen(typing.NamedTuple):
             fg = 2  # green
         elif self.underline:
             fg = 6  # cyan
-        elif self.dim:
+        elif self.intensity == DIM:
             fg = 8  # dark grey
         else:
             fg = self.fg
@@ -262,7 +265,7 @@ class Pen(typing.NamedTuple):
         # Blinking shows as a bright background, and bold as a bright color.
         if self.blink:
             bg ^= 8
-        if self.bold:
+        if self.intensity == BOLD:
             fg ^= 8
         return bg << 8 | fg
 
@@ -279,8 +282,8 @@ class Pen(typing.NamedTuple):
         most = max(rgb)
         hue = sum(bit for bit, n in zip((1, 2, 4), rgb) if n > most // 2)
         if hue == 7 and most <= 0x55:
-            return self._replace(fg=0, bold=True, dim=False)  # dark grey
-        return self._replace(fg=hue, bold=most > 0xAA, dim=False)
+            return self._replace(fg=0, intensity=BOLD)  # dark grey
+        return self._replace(fg=hue, intensity=BOLD if most > 0xAA else NORMAL)
 
 
 class Terminal:
@@ -653,8 +656,8 @@ class Terminal:
             i = codes.popleft()
             if i == 0:
                 pen = Pen()
-            elif i in (1, 2, 22):
-                pen = pen._replace(bold=i == 1, dim=i == 2)
+            elif i in (BOLD, DIM, NORMAL):
+                pen = pen._replace(intensity=i)
             elif i in (3, 23):
                 pen = pen._replace(italic=i == 3)
             elif i in (4, 21, 24):
@@ -672,7 +675,7 @@ class Terminal:
             elif i == 49:
                 pen = pen._replace(bg=0)
             elif 90 <= i <= 97:
-                pen = pen._replace(fg=i - 90, bold=True, dim=False)
+                pen = pen._replace(fg=i - 90, intensity=BOLD)
             elif 100 <= i <= 107:
                 pen = pen._replace(bg=i - 100)
             elif i in (38, 48) and codes:
