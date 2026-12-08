@@ -1,5 +1,4 @@
 import time
-import unittest
 from unittest import mock
 
 from achilterm.achilterm import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
@@ -70,9 +69,10 @@ def test_unused():
         assert wait_until(lambda: ended in app.multi.last_screens)
         app.multi.expire()
         assert list(app.multi.proc) == [running], app.multi.proc
+        assert ended in app.multi.last_screens, app.multi.last_screens
 
 
-def test_output_fault():
+def test_output_fault(caplog):
     """If one terminal's output can't be handled, only that one is closed."""
 
     def fail(*args):
@@ -83,17 +83,16 @@ def test_output_fault():
         # reading the output, then drawing the screen
         for method in ("write", "dumphtml"):
             session = new_app_session(app)
-            # The error is expected, so collect its log entry instead of showing it.
-            with unittest.TestCase().assertLogs("achilterm.achilterm") as logs:
-                setattr(app.multi.proc[session]["term"], method, fail)
-                for attempt in range(50):
-                    time.sleep(0.2)
-                    response = post(app, session)
-                    if response.status_code != 200:
-                        break
+            caplog.clear()
+            setattr(app.multi.proc[session]["term"], method, fail)
+            for attempt in range(50):
+                time.sleep(0.2)
+                response = post(app, session)
+                if response.status_code != 200:
+                    break
             assert response.status_code == 410, response.status
             assert "server error" in response.text, response.text
-            errors = [record.exc_info[0] for record in logs.records]
+            errors = [record.exc_info[0] for record in caplog.records]
             assert errors == [RuntimeError], errors
         assert post(app, other).status_code == 200
         assert app.multi.thread.is_alive()
@@ -121,7 +120,7 @@ def test_end_of_output():
         screens_until_ended(app, session)
 
 
-def test_last_output():
+def test_last_output(caplog):
     """A page receives what a command printed last, then hears that it ended."""
 
     def end_command(app):
@@ -195,8 +194,9 @@ def test_last_output():
         # If it can't be drawn, the page is told why the session ended.
         session = end_command(app)
         app.multi.last_screens[session]["term"].dumphtml = None
-        with unittest.TestCase().assertLogs("achilterm.achilterm"):
-            response = post(app, session)
+        caplog.clear()
+        response = post(app, session)
+        assert caplog.records, "the error wasn't logged"
         assert response.status_code == 410, response.status
         assert "server error" in response.text, response.text
 

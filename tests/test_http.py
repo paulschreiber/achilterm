@@ -6,13 +6,13 @@ import struct
 import subprocess
 import threading
 import time
-import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
 from unittest import mock
 from wsgiref.simple_server import make_server
 
+import pytest
 import webob
 
 from achilterm.achilterm import (
@@ -145,7 +145,7 @@ def test_sizes():
         {"height": float("inf")},
         {"width": "0x50"},
     ):
-        with unittest.TestCase().assertRaisesRegex(ValueError, "must be a whole"):
+        with pytest.raises(ValueError, match="must be a whole"):
             AchilTerm(**options)
     with running_app("sleep 30", width="0100", height="030") as app:
         page = webob.Request.blank("/").get_response(app).text
@@ -168,7 +168,7 @@ def test_content_types():
     plain = terminal_query()
     with running_app("sleep 30") as app:
 
-        def status(content_type, body=plain, **environ):
+        def post_status(content_type, body=plain, **environ):
             headers = {**PAGE_HEADERS, "Content-Type": content_type}
             request = webob.Request.blank(
                 "/u", method="POST", body=body, headers=headers
@@ -184,14 +184,14 @@ def test_content_types():
             ("text/plain", plain),
             ("", plain),
         ):
-            assert status(content_type, body) == 415, content_type
+            assert post_status(content_type, body) == 415, content_type
         # Less arrives than was announced, as when a connection drops.
         arriving = {"wsgi.input": io.BytesIO(b"s="), "webob.is_body_seekable": False}
-        assert status(form, CONTENT_LENGTH="1000", **arriving) == 408
+        assert post_status(form, CONTENT_LENGTH="1000", **arriving) == 408
         assert not app.multi.proc, "a refused request started a terminal"
         # The browser names the character set; other clients may not.
         for content_type in (form, f"{form};charset=UTF-8", f"{form}; charset=utf8"):
-            assert status(content_type) == 200, content_type
+            assert post_status(content_type) == 200, content_type
 
 
 def test_stalled_requests(caplog):
