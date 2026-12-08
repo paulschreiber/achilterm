@@ -108,6 +108,8 @@ def test_access():
             [COMMAND, option], capture_output=True, timeout=10, check=False
         )
         assert result.returncode == 2, (option, result)
+        # The message names the option.
+        assert option.split("=")[0].encode() in result.stderr, (option, result)
         assert b"Traceback" not in result.stderr, (option, result)
 
 
