@@ -246,6 +246,11 @@ def test_screen_display():
         ("\x0elqk\x0fq", "┌─┐q"),
         ("\x1b)Ba\x0eq\x1b)0q", "aq─_"),
         ("\x1b(0q\x0e\x1bcq", "q___"),
+        ("\x1b7\x0eq\x1b8\x1b[Cq", "─q__"),
+        ("\x0e\x1b7\x1b)B\x1b8q", "─___"),
+        ("\x1b7\x0f\x1b8q", "q___"),
+        ("\x0e\x1b]0;t\x0f\x07q", "q___"),
+        ("a\x05b", "ab__"),
     ):
         term = run(output, height=1)
         assert rows(term) == expected, (output, rows(term))
@@ -254,7 +259,7 @@ def test_screen_display():
     for output, expected in (("0;" * 15 + "31m", 1), ("0;" * 16 + "31m", 7)):
         term = run(f"\x1b[{output}a")
         assert term.scr[0] >> 24 & 0xFF == expected, output
-    for control in "\x01\x06\x10\x19\x1f":
+    for control in "\x01\x05\x06\x10\x19\x1f":
         term = run(f"\x1b[{control}2J")
         assert rows(term).startswith("2J__ "), (control, rows(term))
 
