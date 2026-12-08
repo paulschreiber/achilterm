@@ -85,7 +85,7 @@ def test_shared_server(server):
         text = "\u00e9\u20ac\u03bb\u0416\u2500\u4e2d\U0001f600"
         # C0 and C1 controls, DEL, a noncharacter, a direction override and
         # a line separator.
-        controls = "\x01\x02\x0e\x7f\x85\ufffe\u202e\u2028"
+        controls = "\x01\x02\x0e\x0f\x7f\x85\ufffe\u202e\u2028"
         octal = "".join(f"\\{byte:03o}" for byte in (controls + text).encode())
         screen = server.expect(
             "fifth",

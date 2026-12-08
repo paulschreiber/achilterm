@@ -77,6 +77,24 @@ DEFAULT_FG = 7
 DEFAULT_SGR = DEFAULT_FG  # on a black background
 BLANK = DEFAULT_SGR << CHAR_BITS | ord(" ")
 
+# The line-drawing character set, as on the Linux console.
+LINE_DRAWING = dict(
+    zip(
+        "+,-.0_`abcdefghijklmnopqrstuvwxyz{|}~",
+        "→←↑↓█\xa0◆▒␉␌␍␊°±░␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·",
+        strict=True,
+    )
+)
+
+# Controls that end a sequence they're in the middle of, doing nothing else.
+ENDS_SEQUENCE = frozenset(
+    map(chr, [*range(1, 5), 6, *range(16, 24), 25, *range(28, 32)])
+)
+
+# The terminal setting that has Backspace erase a whole UTF-8 character. Python
+# only names it from 3.13, and it's the same number on both of these.
+IUTF8 = 0x4000 if sys.platform in ("linux", "darwin") else 0
+
 # Characters that aren't shown: controls, some of which would make the XML sent
 # to the browser invalid, and those that would reorder or break screen lines.
 UNPRINTABLE = frozenset(
@@ -305,6 +323,12 @@ class Terminal:
             "\x0b": self.esc_0x0a,
             "\x0c": self.esc_0x0a,
             "\x0d": self.esc_0x0d,
+            "\x0e": self.esc_shift_out,
+            "\x0f": self.esc_shift_in,
+            "\x1b)0": self.esc_g1,
+            "\x1b)B": self.esc_g1,
+            "\x1b)K": self.esc_g1,
+            "\x1b)U": self.esc_g1,
             "\x1b[c": self.esc_da,
             "\x1b[0c": self.esc_da,
             "\x1b7": self.esc_save,
@@ -376,6 +400,11 @@ class Terminal:
         self.cx_bak = self.cx = 0
         self.cy_bak = self.cy = 0
         self.cl = 0
+        # Shifting out selects the second character set, which starts as the
+        # line-drawing one. The first is ignored, as it is in UTF-8.
+        self.shifted = False
+        self.g1_lines = True
+        self.charmap = {}
         self.set_pen(Pen())
         self.pen_bak = self.pen
         self.buf = ""
@@ -544,6 +573,19 @@ class Terminal:
         self.cl = 0
         self.set_pen(self.pen_bak)
 
+    def set_charset(self, shifted, g1_lines):
+        self.shifted, self.g1_lines = shifted, g1_lines
+        self.charmap = LINE_DRAWING if shifted and g1_lines else {}
+
+    def esc_shift_out(self, s):
+        self.set_charset(True, self.g1_lines)
+
+    def esc_shift_in(self, s):
+        self.set_charset(False, self.g1_lines)
+
+    def esc_g1(self, s):
+        self.set_charset(self.shifted, s[-1] == "0")
+
     def esc_da(self, s):
         self.outbuf = "\x1b[?6c"
 
@@ -564,8 +606,9 @@ class Terminal:
         # CSI sequences
         private, s, c = mo.groups()
         f = self.csi_seq.get(c, None)
-        # A private one means something else, and none are handled.
-        if f and not private:
+        # A private one means something else, and none are handled. The console
+        # ignores one with more than 16 numbers.
+        if f and not private and s.count(";") < 16:
             # A missing number is 0, which each sequence treats as its default.
             l = [min(int(i or 0), 1024) for i in s.split(";")]
             # For these, which count something, that is 1.
@@ -728,6 +771,8 @@ class Terminal:
         s = self.decoder.decode(s)
         for i in s:
             if i not in UNPRINTABLE and not (self.buf or self.in_string):
+                if self.charmap:
+                    i = self.charmap.get(i, i)
                 self.echo(i)  # first, as most output is this
             elif i in "\x18\x1a\x1b":
                 # ESC starts a sequence, and these abandon any under way.
@@ -736,10 +781,12 @@ class Terminal:
             elif self.in_string:
                 self.in_string = i != "\x07"
             elif i < " " or i == "\x7f":
-                # Control characters act even in the middle of a sequence, which
-                # then carries on, as the console does for the usual ones.
+                # The usual control characters act even in the middle of a
+                # sequence, which then carries on.
                 if i in self.esc_seq:
                     self.esc_seq[i](i)
+                elif i in ENDS_SEQUENCE:
+                    self.buf = ""
             elif self.buf:
                 self.buf += i
                 self.escape()
@@ -911,6 +958,9 @@ class Multiplex:
         try:
             # Set the size here, so that the command never sees another.
             termios.tcsetwinsize(1, (h, w))
+            attributes = termios.tcgetattr(1)
+            attributes[0] |= IUTF8
+            termios.tcsetattr(1, termios.TCSANOW, attributes)
             # The command starts with the usual handling of every signal, and none
             # blocked, whatever the server inherited or set, or Python chose, such
             # as ignoring broken pipes.

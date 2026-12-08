@@ -241,6 +241,23 @@ def test_screen_display():
         assert divmod(term.scr[cell] >> 24, 256) == (4, 1), (sequence, cell)
         assert chr(term.scr[cell] & 0xFFFFFF) == " ", (sequence, cell)
 
+    # Shifting out draws lines, unless the second character set was changed.
+    for output, expected in (
+        ("\x0elqk\x0fq", "┌─┐q"),
+        ("\x1b)Ba\x0eq\x1b)0q", "aq─_"),
+        ("\x1b(0q\x0e\x1bcq", "q___"),
+    ):
+        term = run(output, height=1)
+        assert rows(term) == expected, (output, rows(term))
+
+    # More than 16 numbers, or most control characters, spoil a sequence.
+    for output, expected in (("0;" * 15 + "31m", 1), ("0;" * 16 + "31m", 7)):
+        term = run(f"\x1b[{output}a")
+        assert term.scr[0] >> 24 & 0xFF == expected, output
+    for control in "\x01\x06\x10\x19\x1f":
+        term = run(f"\x1b[{control}2J")
+        assert rows(term).startswith("2J__ "), (control, rows(term))
+
     # Restoring the cursor restores the colors too.
     for save, restore in (("\x1b7", "\x1b8"), ("\x1b[s", "\x1b[u")):
         term = run(f"\x1b[1;31m{save}\x1b[0;42m{restore}a")
