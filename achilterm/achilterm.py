@@ -629,7 +629,7 @@ class Terminal:
                 pen = Pen()
             elif i == 1:
                 pen = pen._replace(bold=True)
-            elif i in (2, 22):  # 2 is half bright, which shows as normal
+            elif i == 22:
                 pen = pen._replace(bold=False)
             elif i in (7, 27):
                 pen = pen._replace(reverse=i == 7)

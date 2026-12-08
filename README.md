@@ -239,7 +239,8 @@ Changelog
 -  Don't hide the output that follows an unsupported or interrupted escape
    sequence
 
--  Show colors as the Linux console does, including 256 and RGB colors
+-  Support 256, RGB and bright colors, and turning off bold, reverse and each
+   color by itself
 
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
