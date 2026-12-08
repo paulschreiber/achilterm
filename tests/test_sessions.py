@@ -1,0 +1,228 @@
+import time
+import unittest
+from unittest import mock
+
+from helpers import (
+    is_running,
+    new_app_session,
+    post,
+    refusal,
+    running_app,
+    screen_text,
+    screens_until_ended,
+    terminal_query,
+    wait_until,
+)
+
+from achilterm.achilterm import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
+
+
+def test_expiry():
+    # Runs the application here, to use a timeout shorter than the command allows.
+    with running_app("while :; do echo busy; sleep 1; done", timeout=2) as app:
+        sessions, pids = {}, {}
+        for name in ("shown", "left"):
+            sessions[name] = new_app_session(app)
+            pids[name] = app.multi.proc[sessions[name]]["pid"]
+            assert post(app, sessions[name]).status_code == 200
+        # A terminal closes once no page asks for it, even while it has output,
+        # and stays open while one does.
+        for attempt in range(50):
+            time.sleep(0.2)
+            assert post(app, sessions["shown"]).status_code == 200
+            # Go on past the timeout, so that "shown" has to outlast it.
+            if attempt > 12 and not is_running(pids["left"]):
+                break
+        assert is_running(pids["shown"]), "a shown terminal was closed"
+        assert not is_running(pids["left"]), "an abandoned terminal stayed open"
+        # Its page is told, every time, and gets no new terminal.
+        for attempt in range(2):
+            response = post(app, sessions["left"])
+            assert response.status_code == 410, response.status
+            assert "disconnected. Reload" in response.text, response.text
+        assert len(app.multi.proc) == 1, app.multi.proc
+
+
+def test_unused():
+    """A new terminal closes soon if its page never asks for it again."""
+    with running_app("sleep 60") as app:
+        unused, used = new_app_session(app), new_app_session(app)
+        assert post(app, used).status_code == 200
+
+        def age(seconds):
+            for proc in app.multi.proc.values():
+                proc["seen"] -= seconds
+            app.multi.expire()
+
+        with app.multi.lock:
+            # A slowed page may take this long to ask again.
+            age(MINIMUM_TIMEOUT - 10)
+            assert list(app.multi.proc) == [unused, used]
+            age(11)
+            assert list(app.multi.proc) == [used]
+
+    # However long the timeout, the clock arithmetic copes, both for open
+    # terminals and for the last screens of ended ones.
+    with running_app("read line", timeout=10**400) as app:
+        ended, running = new_app_session(app), new_app_session(app)
+        for session in (ended, running):
+            assert post(app, session).status_code == 200
+        post(app, ended, "\r")
+        assert wait_until(lambda: ended in app.multi.last_screens)
+        app.multi.expire()
+        assert list(app.multi.proc) == [running], app.multi.proc
+
+
+def test_output_fault():
+    """If one terminal's output can't be handled, only that one is closed."""
+
+    def fail(*args):
+        raise RuntimeError("deliberate failure for this test")
+
+    with running_app("while :; do echo busy; sleep 1; done") as app:
+        other = new_app_session(app)
+        # reading the output, then drawing the screen
+        for method in ("write", "dumphtml"):
+            session = new_app_session(app)
+            # The error is expected, so collect its log entry instead of showing it.
+            with unittest.TestCase().assertLogs("achilterm.achilterm") as logs:
+                setattr(app.multi.proc[session]["term"], method, fail)
+                for attempt in range(50):
+                    time.sleep(0.2)
+                    response = post(app, session)
+                    if response.status_code != 200:
+                        break
+            assert response.status_code == 410, response.status
+            assert "server error" in response.text, response.text
+            errors = [record.exc_info[0] for record in logs.records]
+            assert errors == [RuntimeError], errors
+        assert post(app, other).status_code == 200
+        assert app.multi.thread.is_alive()
+
+
+def test_end_of_output():
+    """A terminal closes when a read returns nothing, as on macOS and BSD, but not
+    when there's nothing to read yet."""
+    with running_app("sleep 30") as app:
+        session = new_app_session(app)
+        # Hold the lock so that only these reads happen.
+        with app.multi.lock:
+            # Failing to send input leaves the output still to be read.
+            with mock.patch("os.write", side_effect=OSError):
+                app.multi.proc_write(session, "x")
+            assert session in app.multi.proc, "closed before its output was read"
+            assert not app.multi.proc[session]["input"]
+            # Having nothing to read yet isn't the end.
+            with mock.patch("os.read", side_effect=BlockingIOError):
+                app.multi.proc_read(session)
+            assert session in app.multi.proc, "a live terminal was closed"
+            with mock.patch("os.read", return_value=b""):
+                app.multi.proc_read(session)
+            assert session not in app.multi.proc, "the terminal stayed open"
+        screens_until_ended(app, session)
+
+
+def test_last_output():
+    """A page receives what a command printed last, then hears that it ended."""
+
+    def end_command(app):
+        """A session whose command has ended before its page asked again."""
+        session = new_app_session(app)
+        app.multi.proc_write(session, "\r")
+        assert wait_until(lambda: session in app.multi.last_screens), "not kept"
+        return session
+
+    with running_app("read x; echo last words") as app:
+        session = end_command(app)
+        screens = screens_until_ended(app, session)
+        assert len(screens) == 1 and "last words" in screens[0], screens
+
+        # A page that lost the reply gets the screen again when it asks for it.
+        session = end_command(app)
+        for attempt, extra in enumerate(({}, {"f": 1}, {"f": 1})):
+            response = post(app, session, **extra)
+            assert response.status_code == 200, (attempt, response.status)
+            response.decode_content()
+            assert "last words" in screen_text(response.text), attempt
+        assert post(app, session).status_code == 410
+        assert session not in app.multi.last_screens
+
+        # The screen waits as long as a live session would, so less for a page that
+        # has asked only once, and again each time it's sent.
+        def time_left(session):
+            proc = app.multi.last_screens[session]
+            return proc["seen"] + app.multi.idle_limit(proc) - time.monotonic()
+
+        def about(limit, session):
+            return limit - 10 < time_left(session) <= limit
+
+        def age(sessions, seconds):
+            sessions[session]["seen"] -= seconds
+
+        def expired(session):
+            with app.multi.lock:
+                app.multi.expire()
+                return session not in app.multi.last_screens
+
+        # A page that has asked once, and doesn't come back, is soon given up on.
+        session = end_command(app)
+        assert about(MINIMUM_TIMEOUT, session), time_left(session)
+        age(app.multi.last_screens, MINIMUM_TIMEOUT + 1)
+        assert expired(session)
+        assert post(app, session).status_code == 410
+
+        # Asking again, here after the end, shows that the page got its ID.
+        session = end_command(app)
+        post(app, session)
+        assert about(DEFAULT_TIMEOUT, session), time_left(session)
+        age(app.multi.last_screens, DEFAULT_TIMEOUT - 10)
+        assert post(app, session, f=1).status_code == 200
+        assert about(DEFAULT_TIMEOUT, session), time_left(session)
+        age(app.multi.last_screens, DEFAULT_TIMEOUT + 1)
+        assert expired(session)
+
+        # The wait starts when the command ends, however long ago the page asked,
+        # and input the command never read is dropped.
+        session = new_app_session(app)
+        post(app, session)
+        with app.multi.lock:
+            age(app.multi.proc, DEFAULT_TIMEOUT - 5)
+            app.multi.proc[session]["input"] += b"never read"
+            with mock.patch("os.read", return_value=b""):
+                app.multi.proc_read(session)
+        assert about(DEFAULT_TIMEOUT, session), time_left(session)
+        assert not app.multi.last_screens[session]["input"]
+
+        # If it can't be drawn, the page is told why the session ended.
+        session = end_command(app)
+        app.multi.last_screens[session]["term"].dumphtml = None
+        with unittest.TestCase().assertLogs("achilterm.achilterm"):
+            response = post(app, session)
+        assert response.status_code == 410, response.status
+        assert "server error" in response.text, response.text
+
+
+def test_close_reasons():
+    """Only so many ended sessions are remembered."""
+    with running_app("sleep 30") as app:
+        with mock.patch("achilterm.achilterm.CLOSE_REASONS", 2):
+            for key in "abc":
+                app.multi.remember_reason(key, "because")
+        assert list(app.multi.close_reasons) == ["b", "c"], app.multi.close_reasons
+
+
+def test_ended_session_is_not_reused(server):
+    # A tab whose shell has ended must never reach a newer terminal. This
+    # runs first, while the next terminal would reuse the ended one's file
+    # descriptor.
+    server.terminal("stale")
+    server.end_shell("stale")
+    server.terminal("newer")
+    server.expect("newer", "echo private$((20+1))\r", "private21")
+    query = terminal_query(server.sessions["stale"], "\x15echo intruder$((30+1))\r")
+    code, text = refusal(f"{server.base}u", query)
+    assert code == 410, (code, text)
+    time.sleep(1)
+    screen = server.terminal("newer", " ")
+    assert "intruder31" not in screen_text(screen), screen_text(screen)
+    server.end_shell("newer")

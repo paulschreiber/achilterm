@@ -58,11 +58,12 @@ jobs:
         run: |
           uv build
           uvx twine check --strict dist/*
-      - name: Install the wheel and run the smoke test
+      - name: Install the wheel and test it
         run: |
           uv venv /tmp/venv
-          uv pip install --python /tmp/venv dist/*.whl
+          uv pip install --python /tmp/venv dist/*.whl --group "$GITHUB_WORKSPACE/pyproject.toml:test"
           cd /tmp && /tmp/venv/bin/python "$GITHUB_WORKSPACE/tests/smoke_test.py"
+          /tmp/venv/bin/python -m pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests"
 
   # The check that main requires. A skipped job would count as passing, so this
   # one always runs, and fails unless every smoke test passed.

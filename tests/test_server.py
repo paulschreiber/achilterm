@@ -1,0 +1,258 @@
+import contextlib
+import decimal
+import fractions
+import functools
+import os
+import pty
+import re
+import resource
+import select
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from importlib.metadata import version
+from unittest import mock
+
+import pytest
+import webob
+from helpers import (
+    COMMAND,
+    announced_address,
+    app_screen,
+    buffered_environment,
+    connection_refused,
+    fetch,
+    free_port,
+    is_collected,
+    new_app_session,
+    new_session,
+    running_app,
+    terminal_query,
+    terminate,
+    wait_for_screen,
+    wait_until,
+)
+
+from achilterm.achilterm import AchilTerm, RequestHandler, ThreadingWSGIServer
+
+
+def test_closed_streams():
+    """Logging in works in a server started with standard input and output
+    closed."""
+    if os.getuid() == 0:
+        pytest.skip("root's terminals run /bin/login, which asks for itself")
+    port = free_port()
+    base = f"http://127.0.0.1:{port}/"
+    shell = f'exec "$0" --port={port} <&- >&-'
+    server = subprocess.Popen(["/bin/sh", "-c", shell, COMMAND], stderr=subprocess.PIPE)
+    try:
+        assert wait_until(lambda: not connection_refused(port)), "no server"
+        url = f"{base}u"
+        session = new_session(url)
+
+        def send(keys):
+            return fetch(url, terminal_query(session, keys, f=1))
+
+        wait_for_screen(send, "", "login: ")
+        # A name that isn't allowed ends the session, once it has been read.
+        screens, query = [], terminal_query(session, "!\r", f=1)
+        for _ in range(50):
+            try:
+                screens.append(fetch(url, query))
+            except urllib.error.HTTPError as error:
+                assert error.code == 410, error.code
+                break
+            # Not the whole screen, which would keep an ended session open.
+            query = terminal_query(session)
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"the session didn't end: {screens[-1]}")
+        assert not any("couldn" in screen for screen in screens), screens
+    finally:
+        terminate(server)
+
+
+def test_announcement():
+    """A server says where it is, and runs even if it can't."""
+    # Asked for any free port, it names the one it got.
+    server = subprocess.Popen(
+        [COMMAND, "--port=0"], stdout=subprocess.PIPE, env=buffered_environment()
+    )
+    try:
+        port = int(re.search("localhost:([0-9]+)/", announced_address(server))[1])
+        assert port, "no port"
+        assert "Achilterm" in fetch(f"http://127.0.0.1:{port}/")
+    finally:
+        terminate(server)
+
+    # Its output goes nowhere, or isn't being read and has no room.
+    reader, writer = os.pipe()
+    os.close(reader)
+    check_unwritten_announcement(writer)
+    reader, writer = os.pipe()
+    os.set_blocking(writer, False)
+    with contextlib.suppress(BlockingIOError):
+        while True:
+            os.write(writer, b"x" * 4096)
+    os.set_blocking(writer, True)
+    try:
+        check_unwritten_announcement(writer)
+    finally:
+        os.close(reader)
+
+
+def check_unwritten_announcement(output):
+    """A server whose standard output can't take its address still serves."""
+    port = free_port()
+    server = subprocess.Popen(
+        [COMMAND, f"--port={port}"], stdout=output, stderr=subprocess.PIPE
+    )
+    os.close(output)
+    try:
+        assert wait_until(lambda: not connection_refused(port)), "not listening"
+        assert "Achilterm" in fetch(f"http://127.0.0.1:{port}/")
+    finally:
+        errors = terminate(server)[1].decode()
+    assert server.returncode == 0 and not errors, (server.returncode, errors)
+
+
+def test_embedding():
+    """What an application that includes this one relies on."""
+    # A relative index file is found from the current directory, which stays so.
+    with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+        here = os.getcwd()
+        with open("page.html", "w") as page:
+            page.write("own page %(width)s")
+        with running_app('basename "$PWD"; sleep 30', "page.html") as app:
+            assert os.getcwd() == here, os.getcwd()
+            response = webob.Request.blank("/").get_response(app)
+            assert response.text == "own page 80", response.text
+            # Commands start there too.
+            send = functools.partial(app_screen, app, new_app_session(app), f=1)
+            wait_for_screen(send, "", re.escape(os.path.basename(here)))
+
+    # A missing script or style sheet isn't answered with the page.
+    with running_app("sleep 30") as app:
+        for path, expected in (
+            ("/achilterm.js", 200),
+            ("/achilterm.css", 200),
+            ("/missing.js", 404),
+            ("/some/where/missing.CSS", 404),
+            ("/", 200),
+            ("/anything", 200),
+        ):
+            response = webob.Request.blank(path).get_response(app)
+            assert response.status_code == expected, (path, response.status)
+
+    for timeout in ("300", None, 0, -1, float("nan")):
+        with unittest.TestCase().assertRaisesRegex(ValueError, "timeout must be"):
+            AchilTerm(timeout=timeout)
+    for timeout in (300, 0.5, fractions.Fraction(1, 2), decimal.Decimal(300)):
+        with running_app("sleep 30", timeout=timeout):
+            pass
+
+    # A signal sent while a terminal is being started, whose handler raises,
+    # mustn't leave its process unrecorded, whatever other threads there are.
+    real_fork, children = pty.fork, []
+
+    def fork_and_signal():
+        pid, fd = real_fork()
+        if pid:
+            children.append(pid)
+            os.kill(os.getpid(), signal.SIGUSR1)
+            time.sleep(0.1)  # time for the signal to be handled
+        return pid, fd
+
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt
+
+    old = signal.signal(signal.SIGUSR1, interrupt)
+    done = threading.Event()
+    other = threading.Thread(target=done.wait)  # which could take the signal
+    other.start()
+    try:
+        with running_app("sleep 30") as app:
+            with (
+                mock.patch("pty.fork", fork_and_signal),
+                unittest.TestCase().assertRaises(KeyboardInterrupt),
+            ):
+                app.multi.create()
+            # The terminal is recorded all the same, to be closed with the others.
+            assert wait_until(
+                lambda: [proc["pid"] for proc in app.multi.proc.values()] == children
+            ), (app.multi.proc, children)
+        assert wait_until(lambda: is_collected(children[0])), children
+    finally:
+        done.set()
+        other.join()
+        signal.signal(signal.SIGUSR1, old)
+
+
+def test_no_name_lookup():
+    """Starting to listen doesn't wait for a name lookup."""
+    lookup = mock.patch("socket.getfqdn", side_effect=AssertionError("looked up"))
+    with lookup, ThreadingWSGIServer(("127.0.0.1", 0), RequestHandler) as server:
+        assert server.base_environ["SERVER_PORT"] == str(server.server_port)
+
+
+def test_background_output():
+    """A server in the background of a terminal set to "tostop" keeps running."""
+    port = free_port()
+    shell = 'stty tostop; set -m; "$0" --port="$1" & echo "pid $!."; sleep 60'
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            os.execv("/bin/bash", ["bash", "-c", shell, COMMAND, str(port)])
+        finally:
+            os._exit(127)
+    output = bytearray()
+
+    def announced():
+        if select.select([fd], [], [], 0)[0]:
+            output.extend(os.read(fd, 1024))
+        return b"Achilterm at" in output
+
+    try:
+        # Writing its address would have suspended it.
+        assert wait_until(announced, 20), output
+        assert fetch(f"http://127.0.0.1:{port}/")
+    finally:
+        if started := re.search(rb"pid (\d+)\.", output):
+            os.kill(int(started[1]), signal.SIGKILL)
+        os.kill(pid, signal.SIGKILL)
+        os.close(fd)
+        os.waitpid(pid, 0)
+
+
+def test_many_descriptors():
+    """Terminals must work when their descriptors are numbered 1024 or higher."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = 2048 if hard == resource.RLIM_INFINITY else min(2048, hard)
+    if wanted < 1100:
+        pytest.skip(f"the open file limit is {hard}")
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, wanted), hard))
+    filler = [os.open(os.devnull, os.O_RDONLY)]
+    try:
+        while filler[-1] < 1024:
+            filler.append(os.open(os.devnull, os.O_RDONLY))
+        with running_app('read line; echo "got $line"; sleep 30') as app:
+            send = functools.partial(app_screen, app, new_app_session(app))
+            wait_for_screen(send, "input\r", "got input")
+            assert min(proc["fd"] for proc in app.multi.proc.values()) >= 1024
+    finally:
+        for fd in filler:
+            os.close(fd)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_version():
+    reported = subprocess.run(
+        [COMMAND, "--version"], capture_output=True, text=True, check=True
+    ).stdout
+    assert version("achilterm-ng") in reported, reported
