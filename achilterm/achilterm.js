@@ -30,12 +30,14 @@ achilterm.Terminal = function (id, width, height) {
   function debug(s) {
     sdebug.textContent = s;
   }
+
   function opt_add(opt, name) {
     opt.className = "off";
     opt.innerHTML = ` ${name} `;
     dstat.appendChild(opt);
     dstat.appendChild(document.createTextNode(" "));
   }
+
   function do_color(event) {
     if (refused) {
       return;
@@ -49,6 +51,7 @@ achilterm.Terminal = function (id, width, height) {
     debug(`Color ${opt_color.className}`);
     update_soon();
   }
+
   function do_paste(event) {
     if (refused) {
       return;
@@ -72,6 +75,7 @@ achilterm.Terminal = function (id, width, height) {
       },
     );
   }
+
   function update() {
     if (sending === 0) {
       sending = 1;
@@ -151,6 +155,7 @@ achilterm.Terminal = function (id, width, height) {
       r.send(params);
     }
   }
+
   // Sends the next request now, or as soon as the reply to the last one arrives.
   // While reconnecting, requests keep to their slower pace.
   function update_soon() {
@@ -160,6 +165,7 @@ achilterm.Terminal = function (id, width, height) {
       timeout = window.setTimeout(update, 1);
     }
   }
+
   // Returns whether the input will be sent.
   function queue(s) {
     // Whatever is typed or pasted ends the wait that follows Option-N.
@@ -171,6 +177,7 @@ achilterm.Terminal = function (id, width, height) {
     update_soon();
     return true;
   }
+
   // Keys that don't type a character, and what a Linux console sends for them.
   const special_keys = new Map([
     ["Backspace", "\x7f"],
@@ -225,11 +232,13 @@ achilterm.Terminal = function (id, width, height) {
     ["-", 31],
     ["_", 31],
   ]);
+
   function is_altgr(ev) {
     // AltGr types characters, though some systems also report Ctrl and Alt.
     // Macs have no AltGr, but Firefox there reports it for Option.
     return !mac && ev.getModifierState("AltGraph");
   }
+
   function letter(ev) {
     if (/^[a-z]$/i.test(ev.key)) {
       return ev.key.toLowerCase();
@@ -243,6 +252,7 @@ achilterm.Terminal = function (id, width, height) {
     }
     return "";
   }
+
   // Punctuation and digits that a U.S. keyboard types.
   const ascii_symbol = /^[!-@[-`{-~]$/;
   // What the other keys of a U.S. keyboard type, without and with Shift.
@@ -270,6 +280,7 @@ achilterm.Terminal = function (id, width, height) {
     ["Slash", "/?"],
     ["Space", "  "],
   ]);
+
   // What to send for Alt, or Option on a Mac, with a key that types a character,
   // if anything.
   function alt_character(ev) {
@@ -292,11 +303,13 @@ achilterm.Terminal = function (id, width, height) {
       return `\x1b${ev.key}`;
     }
   }
+
   function send_key(ev, k) {
     ev.preventDefault();
     ev.stopPropagation();
     queue(k);
   }
+
   // Special keys and Ctrl or Alt combinations. Anything not sent here is left
   // to the browser, and characters then arrive as keypress events.
   function keydown(ev) {
@@ -354,6 +367,7 @@ achilterm.Terminal = function (id, width, height) {
       send_key(ev, k);
     }
   }
+
   function keypress(ev) {
     if (refused || ev.metaKey || ((ev.ctrlKey || ev.altKey) && !is_altgr(ev))) {
       return;
@@ -364,10 +378,12 @@ achilterm.Terminal = function (id, width, height) {
       send_key(ev, String.fromCodePoint(ev.charCode));
     }
   }
+
   // A key pressed after leaving the window isn't what follows Option-N.
   function forget_tilde() {
     tilde = false;
   }
+
   // Reloading or coming back starts a new terminal, so have the browser ask
   // before leaving one that may still be running.
   function confirm_leaving(ev) {
@@ -376,6 +392,7 @@ achilterm.Terminal = function (id, width, height) {
       ev.returnValue = true; // for older browsers
     }
   }
+
   function init() {
     sled.appendChild(document.createTextNode("\xb7"));
     sled.className = "off";
@@ -396,5 +413,6 @@ achilterm.Terminal = function (id, width, height) {
     window.addEventListener("blur", forget_tilde);
     timeout = window.setTimeout(update, 100);
   }
+
   init();
 };
