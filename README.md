@@ -251,8 +251,9 @@ Changelog
 -  Draw lines when a program shifts to the line-drawing character set, and make
    Backspace erase whole characters at a line-buffered prompt
 
--  Serve only the page's own files by name, read them as UTF-8, and accept an
-   embedding server that leaves out `PATH_INFO`
+-  Serve only ``achilterm.css``, ``achilterm.js`` and ``robots.txt`` by name,
+   not other files put beside them; read these and the ``--index`` page as
+   UTF-8; and accept an embedding server that leaves out ``PATH_INFO``
 
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
