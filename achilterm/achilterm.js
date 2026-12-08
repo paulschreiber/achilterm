@@ -1,31 +1,31 @@
-var achilterm = {};
-achilterm.Terminal_ctor = function (id, width, height) {
+const achilterm = {};
+achilterm.Terminal = function (id, width, height) {
   // The fields sent with every request. c asks for colors. s is the session ID:
   // while it's empty, the server starts a new session and returns its ID.
-  var params = new URLSearchParams({ s: "", w: width, h: height, c: 1 });
-  var timeout;
+  const params = new URLSearchParams({ s: "", w: width, h: height, c: 1 });
+  let timeout;
   // typed or pasted, and not yet sent
-  var keybuf = "";
-  var sending = 0;
+  let keybuf = "";
+  let sending = 0;
   // something was typed or changed that the next request is to carry
-  var pending = false;
+  let pending = false;
   // retrying after a lost connection, or refused by the server for good
-  var retrying = false;
-  var refused = false;
-  var rmax = 1;
+  let retrying = false;
+  let refused = false;
+  let rmax = 1;
   // Option works differently on Apple's systems: Macs, and also iPhones and iPads
   // with keyboards. "mac" below covers them all.
-  var mac = /^(Mac|iP)/.test(navigator.platform);
+  const mac = /^(Mac|iP)/.test(navigator.platform);
   // Option-N was pressed on a Mac, and the next key decides what it meant.
-  var tilde = false;
+  let tilde = false;
 
-  var div = document.getElementById(id);
-  var dstat = document.createElement("pre");
-  var sled = document.createElement("span");
-  var opt_color = document.createElement("a");
-  var opt_paste = document.createElement("a");
-  var sdebug = document.createElement("span");
-  var dterm = document.createElement("div");
+  const div = document.getElementById(id);
+  const dstat = document.createElement("pre");
+  const sled = document.createElement("span");
+  const opt_color = document.createElement("a");
+  const opt_paste = document.createElement("a");
+  const sdebug = document.createElement("span");
+  const dterm = document.createElement("div");
 
   function debug(s) {
     sdebug.textContent = s;
@@ -38,8 +38,8 @@ achilterm.Terminal_ctor = function (id, width, height) {
   }
   function do_color(event) {
     if (refused) return;
-    var o = (opt_color.className = opt_color.className == "off" ? "on" : "off");
-    if (o == "on") params.set("c", 1);
+    opt_color.className = opt_color.className === "off" ? "on" : "off";
+    if (opt_color.className === "on") params.set("c", 1);
     else params.delete("c");
     debug(`Color ${opt_color.className}`);
     update_soon();
@@ -47,27 +47,27 @@ achilterm.Terminal_ctor = function (id, width, height) {
   function do_paste(event) {
     if (refused) return;
     // Browsers only offer the clipboard to pages served over HTTPS or from localhost.
-    if (!navigator.clipboard || !navigator.clipboard.readText) {
+    if (!navigator.clipboard?.readText) {
       debug("Paste needs HTTPS or localhost");
       return;
     }
     navigator.clipboard.readText().then(
-      function (text) {
+      (text) => {
         if (text) {
           // Send line breaks as the Enter key does.
           if (queue(text.replace(/\r?\n/g, "\r"))) debug("Pasted");
         }
       },
-      function () {
+      () => {
         debug("Clipboard access was denied");
       },
     );
   }
   function update() {
-    if (sending == 0) {
+    if (sending === 0) {
       sending = 1;
       sled.className = "on";
-      var r = new XMLHttpRequest();
+      const r = new XMLHttpRequest();
       params.set("k", keybuf);
       // Output usually follows input shortly, so wait only 100 ms after this reply,
       // even if the screen hasn't changed yet, which doubles this.
@@ -82,23 +82,23 @@ achilterm.Terminal_ctor = function (id, width, height) {
       r.timeout = 15000;
       // Shows the server that this request comes from its own page.
       r.setRequestHeader("X-Achilterm", "1");
-      r.onreadystatechange = function () {
-        if (r.readyState == 4) {
+      r.onreadystatechange = () => {
+        if (r.readyState === 4) {
           sled.className = "off";
-          var session = r.getResponseHeader("X-Achilterm-Session");
-          var screen = r.status == 200 && r.responseXML;
+          const session = r.getResponseHeader("X-Achilterm-Session");
+          const screen = r.status === 200 && r.responseXML;
           // A screen that starts a session but doesn't name it can't be used,
           // and asking again would start another terminal each time.
-          var unnamed = screen && !session && !params.get("s");
+          const unnamed = screen && !session && !params.get("s");
           // Keep a new session's ID even if its screen can't be used.
-          if (r.status == 200 && session) params.set("s", session);
+          if (r.status === 200 && session) params.set("s", session);
           if (screen && session) {
             if (retrying) {
               retrying = false;
               tilde = false;
               debug("Reconnected. Check the last command: some input may be lost.");
             }
-            if (screen.documentElement.tagName == "pre") {
+            if (screen.documentElement.tagName === "pre") {
               dterm.innerHTML = r.responseText;
               div.classList.add("shown");
               rmax = 100;
@@ -137,7 +137,7 @@ achilterm.Terminal_ctor = function (id, width, height) {
   // While reconnecting, requests keep to their slower pace.
   function update_soon() {
     pending = true;
-    if (sending == 0 && !retrying) {
+    if (sending === 0 && !retrying) {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(update, 1);
     }
@@ -152,37 +152,37 @@ achilterm.Terminal_ctor = function (id, width, height) {
     return true;
   }
   // Keys that don't type a character, and what a Linux console sends for them.
-  var special_keys = {
-    Backspace: "\x7f",
-    Tab: "\t",
-    Escape: "\x1b",
-    ArrowUp: "\x1b[A",
-    ArrowDown: "\x1b[B",
-    ArrowRight: "\x1b[C",
-    ArrowLeft: "\x1b[D",
-    Home: "\x1b[1~",
-    Insert: "\x1b[2~",
-    Delete: "\x1b[3~",
-    End: "\x1b[4~",
-    PageUp: "\x1b[5~",
-    PageDown: "\x1b[6~",
-    F1: "\x1b[[A",
-    F2: "\x1b[[B",
-    F3: "\x1b[[C",
-    F4: "\x1b[[D",
-    F5: "\x1b[[E",
-    F6: "\x1b[17~",
-    F7: "\x1b[18~",
-    F8: "\x1b[19~",
-    F9: "\x1b[20~",
-    F10: "\x1b[21~",
-    F11: "\x1b[23~",
-    F12: "\x1b[24~",
-  };
+  const special_keys = new Map([
+    ["Backspace", "\x7f"],
+    ["Tab", "\t"],
+    ["Escape", "\x1b"],
+    ["ArrowUp", "\x1b[A"],
+    ["ArrowDown", "\x1b[B"],
+    ["ArrowRight", "\x1b[C"],
+    ["ArrowLeft", "\x1b[D"],
+    ["Home", "\x1b[1~"],
+    ["Insert", "\x1b[2~"],
+    ["Delete", "\x1b[3~"],
+    ["End", "\x1b[4~"],
+    ["PageUp", "\x1b[5~"],
+    ["PageDown", "\x1b[6~"],
+    ["F1", "\x1b[[A"],
+    ["F2", "\x1b[[B"],
+    ["F3", "\x1b[[C"],
+    ["F4", "\x1b[[D"],
+    ["F5", "\x1b[[E"],
+    ["F6", "\x1b[17~"],
+    ["F7", "\x1b[18~"],
+    ["F8", "\x1b[19~"],
+    ["F9", "\x1b[20~"],
+    ["F10", "\x1b[21~"],
+    ["F11", "\x1b[23~"],
+    ["F12", "\x1b[24~"],
+  ]);
   // With Alt, the keys that move or edit do what they do without it, so that
   // the browser doesn't act on them, such as by going back a page. Sending
   // anything else for the arrows can upset programs such as zsh or vim.
-  var editing_keys = [
+  const editing_keys = [
     "ArrowUp",
     "ArrowDown",
     "ArrowRight",
@@ -195,7 +195,16 @@ achilterm.Terminal_ctor = function (id, width, height) {
     "Delete",
   ];
   // Ctrl with these characters, in addition to Ctrl with a letter.
-  var control_keys = { "@": 0, "[": 27, "\\": 28, "]": 29, 6: 30, "^": 30, "-": 31, _: 31 };
+  const control_keys = new Map([
+    ["@", 0],
+    ["[", 27],
+    ["\\", 28],
+    ["]", 29],
+    ["6", 30],
+    ["^", 30],
+    ["-", 31],
+    ["_", 31],
+  ]);
   function is_altgr(ev) {
     // AltGr types characters, though some systems also report Ctrl and Alt.
     // Macs have no AltGr, but Firefox there reports it for Option.
@@ -205,48 +214,48 @@ achilterm.Terminal_ctor = function (id, width, height) {
     if (/^[a-z]$/i.test(ev.key)) return ev.key.toLowerCase();
     // On other layouts, such as Cyrillic, and when Option turns a letter key into
     // an accent (a "dead key"), use the key's position.
-    var accent = mac && ev.altKey && ev.key == "Dead";
-    var foreign = ev.key.length == 1 && ev.key.charCodeAt(0) > 127;
+    const accent = mac && ev.altKey && ev.key === "Dead";
+    const foreign = ev.key.length === 1 && ev.key.charCodeAt(0) > 127;
     if ((accent || foreign) && /^Key[A-Z]$/.test(ev.code)) return ev.code.charAt(3).toLowerCase();
     return "";
   }
   // Punctuation and digits that a U.S. keyboard types.
-  var ascii_symbol = /^[!-@[-`{-~]$/;
+  const ascii_symbol = /^[!-@[-`{-~]$/;
   // What the other keys of a U.S. keyboard type, without and with Shift.
-  var us_keys = {
-    Digit1: "1!",
-    Digit2: "2@",
-    Digit3: "3#",
-    Digit4: "4$",
-    Digit5: "5%",
-    Digit6: "6^",
-    Digit7: "7&",
-    Digit8: "8*",
-    Digit9: "9(",
-    Digit0: "0)",
-    Backquote: "`~",
-    Minus: "-_",
-    Equal: "=+",
-    BracketLeft: "[{",
-    BracketRight: "]}",
-    Backslash: "\\|",
-    Semicolon: ";:",
-    Quote: "'\"",
-    Comma: ",<",
-    Period: ".>",
-    Slash: "/?",
-    Space: "  ",
-  };
+  const us_keys = new Map([
+    ["Digit1", "1!"],
+    ["Digit2", "2@"],
+    ["Digit3", "3#"],
+    ["Digit4", "4$"],
+    ["Digit5", "5%"],
+    ["Digit6", "6^"],
+    ["Digit7", "7&"],
+    ["Digit8", "8*"],
+    ["Digit9", "9("],
+    ["Digit0", "0)"],
+    ["Backquote", "`~"],
+    ["Minus", "-_"],
+    ["Equal", "=+"],
+    ["BracketLeft", "[{"],
+    ["BracketRight", "]}"],
+    ["Backslash", "\\|"],
+    ["Semicolon", ";:"],
+    ["Quote", "'\""],
+    ["Comma", ",<"],
+    ["Period", ".>"],
+    ["Slash", "/?"],
+    ["Space", "  "],
+  ]);
   // What to send for Alt, or Option on a Mac, with a key that types a character,
   // if anything.
   function alt_character(ev) {
     // Many layouts need Option to type characters such as [ ] | { } @ and ~.
     if (mac && ascii_symbol.test(ev.key)) return ev.key;
-    var c = letter(ev);
+    let c = letter(ev);
     if (c) return `\x1b${ev.shiftKey ? c.toUpperCase() : c}`;
     if (mac) {
       // Option changes what a key types, so go by the key's position.
-      c = us_keys[ev.code];
+      c = us_keys.get(ev.code);
       if (c) return `\x1b${c[ev.shiftKey ? 1 : 0]}`;
     } else if (ascii_symbol.test(ev.key) && !ev.code.startsWith("Numpad")) {
       // The number pad is left alone: Windows enters characters with it.
@@ -269,7 +278,7 @@ achilterm.Terminal_ctor = function (id, width, height) {
     }
     if (tilde && !["Shift", "Control", "Alt", "CapsLock"].includes(ev.key)) {
       // As in other Mac programs, Space after Option-N types a tilde.
-      if (ev.code == "Space" && !ev.ctrlKey) return send_key(ev, "~");
+      if (ev.code === "Space" && !ev.ctrlKey) return send_key(ev, "~");
       // Any other key means that Option-N was Alt-N, followed by that key.
       queue("\x1bn");
     }
@@ -277,33 +286,32 @@ achilterm.Terminal_ctor = function (id, width, height) {
     // While reconnecting, typing is ignored, so leave Ctrl-Shift-R to reload the
     // page. F5 and Ctrl-R stay blocked: pressed from habit, they would lose a
     // terminal that may yet come back.
-    if (retrying && ev.ctrlKey && ev.shiftKey && letter(ev) == "r") return;
-    var k;
+    if (retrying && ev.ctrlKey && ev.shiftKey && letter(ev) === "r") return;
+    let k;
     if (ev.ctrlKey && ev.altKey) {
       return;
     } else if (ev.ctrlKey) {
-      var c = letter(ev);
+      const c = letter(ev);
       if (c)
         k = String.fromCharCode(c.charCodeAt(0) - 96); // Ctrl-A..Z
-      else if (Object.prototype.hasOwnProperty.call(control_keys, ev.key))
-        k = String.fromCharCode(control_keys[ev.key]);
+      else if (control_keys.has(ev.key)) k = String.fromCharCode(control_keys.get(ev.key));
     } else if (ev.altKey) {
-      if (mac && ev.key == "Dead" && ev.code == "KeyN" && !ev.shiftKey) {
+      if (mac && ev.key === "Dead" && ev.code === "KeyN" && !ev.shiftKey) {
         // The browser doesn't say what this key types, so wait for the next.
         tilde = true;
         ev.preventDefault();
-      } else if (ev.key == "Backspace")
+      } else if (ev.key === "Backspace")
         k = "\x1b\x7f"; // deletes a word in shells such as bash and zsh
-      else if (editing_keys.includes(ev.key)) k = special_keys[ev.key];
+      else if (editing_keys.includes(ev.key)) k = special_keys.get(ev.key);
       else k = alt_character(ev);
-    } else if (Object.prototype.hasOwnProperty.call(special_keys, ev.key)) {
-      k = special_keys[ev.key];
+    } else if (special_keys.has(ev.key)) {
+      k = special_keys.get(ev.key);
     }
     if (k !== undefined) send_key(ev, k);
   }
   function keypress(ev) {
     if (refused || ev.metaKey || ((ev.ctrlKey || ev.altKey) && !is_altgr(ev))) return;
-    if (ev.key == "Enter") send_key(ev, "\r");
+    if (ev.key === "Enter") send_key(ev, "\r");
     else if (ev.charCode) send_key(ev, String.fromCodePoint(ev.charCode));
   }
   // A key pressed after leaving the window isn't what follows Option-N.
@@ -339,7 +347,4 @@ achilterm.Terminal_ctor = function (id, width, height) {
     timeout = window.setTimeout(update, 100);
   }
   init();
-};
-achilterm.Terminal = function (id, width, height) {
-  return new this.Terminal_ctor(id, width, height);
 };

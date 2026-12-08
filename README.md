@@ -225,6 +225,9 @@ Changelog
 
 -  Publish as ``achilterm-ng``
 
+-  The terminal page needs a browser that supports
+   [Baseline widely available](https://web.dev/baseline) features
+
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and
