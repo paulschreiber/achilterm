@@ -244,7 +244,7 @@ def test_stalled_requests(caplog):
         running_app("sleep 30") as app,
     ):
         # Far more than the connection holds while nothing is being read.
-        app.files["index"] = "x" * size
+        app.page = "x" * size
         for handler in (RequestHandler, NoLogWSGIRequestHandler):
             with (
                 mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
