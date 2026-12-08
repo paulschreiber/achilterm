@@ -236,6 +236,8 @@ Changelog
    ``achilterm.Terminal``, which no longer returns an object.
    ``window.achilterm`` is no longer set: use ``achilterm``
 
+-  Don't hide the output that follows an unsupported escape sequence
+
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and

@@ -162,6 +162,21 @@ def test_screen_display():
         # choosing a character set
         "\x1b)0",
         "\x1b(B",
+        # unsupported sequences end where they should
+        "\x1b%G",
+        "\x1b#3",
+        "\x1b<",
+        "\x1b[9;30]",
+        "\x1b[>c",
+        "\x1b[>0;1m",
+        "\x1b[=5h",
+        "\x1b[38:5:1m",
+        "\x1b[2 q",
+        "\x1b[!p",
+        "\x1b[5i",
+        "\x1b[[A",
+        "\x1b\u00e9",
+        "\x1b[1\u00e9",
         # other kinds of strings
         f"\x1bP{title}\x1b\\",
         f"\x1b_{title}\x07",
