@@ -34,6 +34,7 @@ import glob
 import gzip
 import html
 import io
+import itertools
 import logging
 import mimetypes
 import numbers
@@ -48,6 +49,7 @@ import sys
 import termios
 import threading
 import time
+import typing
 import unicodedata
 from importlib import metadata
 from socket import gethostname
@@ -217,6 +219,43 @@ def requested_size(fields):
         return DEFAULT_WIDTH, DEFAULT_HEIGHT
 
 
+def console_rgb(index):
+    """The red, green and blue that the console gives one of 256 colors."""
+    if index < 16:
+        low, high = (0x55, 0xFF) if index >= 8 else (0, 0xAA)
+        return tuple(high if index & bit else low for bit in (1, 2, 4))
+    if index < 232:
+        cube = index - 16
+        return tuple(n * 85 // 2 for n in (cube // 36, cube // 6 % 6, cube % 6))
+    return (index * 10 - 2312,) * 3
+
+
+class Pen(typing.NamedTuple):
+    """How characters are drawn: colors as ANSI numbers, and attributes."""
+
+    fg: int = 7
+    bg: int = 0
+    bold: bool = False
+    reverse: bool = False
+
+    @property
+    def sgr(self):
+        fg, bg = (self.bg, self.fg) if self.reverse else (self.fg, self.bg)
+        # Bold shows as the bright color. Backgrounds have no bright ones.
+        return bg << 8 | fg | (8 if self.bold else 0)
+
+    def with_rgb(self, foreground, rgb):
+        """With the nearest of the console's colors to the one given."""
+        red, green, blue = rgb
+        if not foreground:
+            return self._replace(bg=red >> 7 | green >> 7 << 1 | blue >> 7 << 2)
+        most = max(rgb)
+        hue = sum(bit for bit, n in zip((1, 2, 4), rgb) if n > most // 2)
+        if hue == 7 and most <= 0x55:
+            return self._replace(fg=0, bold=True)  # dark grey
+        return self._replace(fg=hue, bold=most > 0xAA)
+
+
 class Terminal:
     def __init__(self, width=80, height=24):
         self.width = width
@@ -307,7 +346,8 @@ class Terminal:
         self.cx_bak = self.cx = 0
         self.cy_bak = self.cy = 0
         self.cl = 0
-        self.sgr = DEFAULT_SGR
+        self.set_pen(Pen())
+        self.pen_bak = self.pen
         self.buf = ""
         # in a title or other string, whose text is ignored
         self.in_string = False
@@ -458,14 +498,20 @@ class Terminal:
         self.esc_0x0d(s)
         self.cursor_down()
 
+    def set_pen(self, pen):
+        self.pen = pen
+        self.sgr = pen.sgr
+
     def esc_save(self, s):
         self.cx_bak = self.cx
         self.cy_bak = self.cy
+        self.pen_bak = self.pen
 
     def esc_restore(self, s):
         self.cx = self.cx_bak
         self.cy = self.cy_bak
         self.cl = 0
+        self.set_pen(self.pen_bak)
 
     def esc_da(self, s):
         self.outbuf = "\x1b[?6c"
@@ -573,17 +619,42 @@ class Terminal:
         self.cy = clamp(l[0], 1, self.height) - 1
 
     def csi_m(self, l):
-        for i in l:
-            if i in (0, 27, 39, 49):
-                self.sgr = DEFAULT_SGR
+        pen = self.pen
+        codes = iter(l)
+        for i in codes:
+            if i == 0:
+                pen = Pen()
             elif i == 1:
-                self.sgr = self.sgr | 0x0008
-            elif i == 7:
-                self.sgr = 0x0700
+                pen = pen._replace(bold=True)
+            elif i == 22:
+                pen = pen._replace(bold=False)
+            elif i in (7, 27):
+                pen = pen._replace(reverse=i == 7)
             elif 30 <= i <= 37:
-                self.sgr = (self.sgr & 0xFF08) | (i - 30)
+                pen = pen._replace(fg=i - 30)
+            elif i == 39:
+                pen = pen._replace(fg=7)
             elif 40 <= i <= 47:
-                self.sgr = (self.sgr & 0x00FF) | ((i - 40) << 8)
+                pen = pen._replace(bg=i - 40)
+            elif i == 49:
+                pen = pen._replace(bg=0)
+            elif 90 <= i <= 97:
+                pen = pen.with_rgb(True, console_rgb(i - 90 + 8))
+            elif 100 <= i <= 107:
+                pen = pen.with_rgb(False, console_rgb(i - 100 + 8))
+            elif i in (38, 48):
+                # 5 and one of 256 colors, or 2 and red, green and blue. These
+                # numbers belong to this one, even if they aren't all there.
+                kind = next(codes, None)
+                if kind == 5:
+                    index = next(codes, None)
+                    if index is not None:
+                        pen = pen.with_rgb(i == 38, console_rgb(index & 0xFF))
+                elif kind == 2:
+                    rgb = tuple(n & 0xFF for n in itertools.islice(codes, 3))
+                    if len(rgb) == 3:
+                        pen = pen.with_rgb(i == 38, rgb)
+        self.set_pen(pen)
 
     def csi_r(self, l):
         # A missing or zero number means the first or last row.
@@ -596,8 +667,10 @@ class Terminal:
 
     def escape(self):
         e = self.buf
-        if len(e) > 32:
-            self.buf = ""
+        if len(e) > 64:
+            # Too long to keep. A control sequence still has to end where it
+            # does, so remember only that it's one that will be ignored.
+            self.buf = "\x1b[:" if e[1] == "[" else ""
         elif e in self.esc_seq:
             self.esc_seq[e](e)
             self.buf = ""

@@ -153,6 +153,43 @@ def test_screen_display():
         term = run(f"\x1b[1;31;44m{sequence}a")
         assert term.scr[0] == run("a").scr[0], (sequence, hex(term.scr[0]))
 
+    # The foreground and background that each sequence leaves, as the console
+    # would. 8 more than a color is its bright or bold form.
+    for codes, colors in (
+        ("31;44", (1, 4)),
+        ("1;31;44;39", (15, 4)),
+        ("31;44;49", (1, 0)),
+        ("1;31;22", (1, 0)),
+        ("31;44;7", (4, 1)),
+        ("31;44;7;27", (1, 4)),
+        ("1;31;44;7", (12, 1)),
+        ("7;32", (0, 2)),
+        ("91;104", (9, 4)),
+        # one of 256 colors
+        ("38;5;1;48;5;2", (1, 2)),
+        ("38;5;9", (9, 0)),
+        ("38;5;8", (8, 0)),
+        ("38;5;196;48;5;21", (9, 4)),
+        ("38;5;244", (7, 0)),
+        # red, green and blue
+        ("38;2;0;170;0;48;2;200;200;0", (2, 3)),
+        # The numbers of an incomplete one aren't read as anything else.
+        ("38;5", (7, 0)),
+        ("38;2;1;4", (7, 0)),
+        ("48;2;255;255;255;38;2;255;255;255", (15, 7)),
+    ):
+        cell = run(f"\x1b[{codes}ma").scr[0]
+        bg, fg = divmod(cell >> 24, 256)
+        assert (fg, bg) == colors, (codes, fg, bg)
+
+    # Restoring the cursor restores the colors too.
+    for save, restore in (("\x1b7", "\x1b8"), ("\x1b[s", "\x1b[u")):
+        term = run(f"\x1b[1;31m{save}\x1b[0;42m{restore}a")
+        assert term.scr[0] == run("\x1b[1;31ma").scr[0], (save, hex(term.scr[0]))
+
+    # A sequence too long to keep is still ignored as a whole.
+    assert rows(run(f"a\x1b[{'1;' * 100}mb")).startswith("ab__ "), "stray text"
+
     # Titles don't show, however long, nor do palette settings.
     title = "t" * 200
     for sequence in (

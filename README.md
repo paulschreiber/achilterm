@@ -239,6 +239,8 @@ Changelog
 -  Don't hide the output that follows an unsupported or interrupted escape
    sequence
 
+-  Show colors as the Linux console does, including 256 and RGB colors
+
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and
