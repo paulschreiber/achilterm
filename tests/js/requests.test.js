@@ -66,7 +66,7 @@ for (const status of [0, 200, 408, 429, 500, 503]) {
     const request = page.next();
     // Not yet sent when the request fails, so it must be dropped.
     page.type("rm");
-    await request.reply(status);
+    await (status ? request.reply(status) : request.fail());
     assert.match(page.message, new RegExp(`^Connection lost, retrying.*Status:${status}$`));
     assert.deepEqual(page.delays, [2000]);
     // Typing is ignored until the connection is back.
@@ -77,6 +77,23 @@ for (const status of [0, 200, 408, 429, 500, 503]) {
     await retry.reply(200, { session: "abc", body: SCREEN });
     assert.match(page.message, /^Reconnected/);
     assert.equal(page.next().fields.f, undefined);
+  });
+}
+
+for (const [name, answer] of [
+  ["a screen that isn't whole", (request) => request.reply(200, { session: "abc", body: "<pre>" })],
+  [
+    "a reply that isn't XML",
+    (request) => request.reply(200, { session: "abc", body: SCREEN, type: "text/html" }),
+  ],
+  ["an answer cut off partway", (request) => request.cutOff(410, { body: "ended" })],
+]) {
+  test(`${name} is retried`, async () => {
+    const page = await loadPage().start();
+    await answer(page.next());
+    assert.match(page.message, /^Connection lost/);
+    assert.equal(page.screen, "<pre>$ </pre>");
+    assert.deepEqual(page.delays, [2000]);
   });
 }
 
