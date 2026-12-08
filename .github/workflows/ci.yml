@@ -66,15 +66,16 @@ jobs:
           /tmp/venv/bin/python -m pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests"
 
   # The check that main requires. A skipped job would count as passing, so this
-  # one always runs, and fails unless every test passed.
+  # one always runs, and fails unless linting and every test passed.
   test:
-    needs: run-tests
+    needs: [lint, run-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Check the test results
+      - name: Check the lint and test results
         env:
-          RESULT: ${{ needs.run-tests.result }}
+          LINT: ${{ needs.lint.result }}
+          TESTS: ${{ needs.run-tests.result }}
         run: |
-          echo "tests: $RESULT"
-          test "$RESULT" = success
+          echo "lint: $LINT, tests: $TESTS"
+          test "$LINT" = success && test "$TESTS" = success
