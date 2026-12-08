@@ -253,6 +253,8 @@ Changelog
 -  Fix inserting and deleting lines outside or at the edge of the scroll region,
    and erasing with `ESC[3J`
 
+-  Make Colors and Paste real buttons, which screen readers recognize
+
 -  Keep showing that the connection is lost when Colors or Paste is clicked,
    and stop waiting after Option-N when the page is clicked
 

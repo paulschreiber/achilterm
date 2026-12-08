@@ -167,9 +167,9 @@ function loadPage({
     },
     keydown: (properties) => key("onkeydown", properties),
     // Typing a character that the browser reports with a keypress.
-    type(text) {
+    type(text, target) {
       for (const character of text) {
-        key("onkeypress", { key: character, charCode: character.codePointAt(0) });
+        key("onkeypress", { key: character, charCode: character.codePointAt(0), target });
       }
     },
     click() {

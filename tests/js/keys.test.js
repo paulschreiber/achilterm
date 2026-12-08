@@ -46,6 +46,16 @@ test("a click ends the wait that follows Option-N", async () => {
   assert.equal(page.next().fields.k, "a");
 });
 
+test("Enter and Space press a focused button instead of being sent", async () => {
+  const page = await loadPage().start();
+  for (const key of ["Enter", " "]) {
+    assert.equal(page.keydown({ key, target: page.colors }).prevented, false);
+  }
+  page.type(" ", page.paste);
+  page.type("a", page.paste);
+  assert.equal(page.next().fields.k, "a");
+});
+
 test("keys that aren't handled are left to the browser", async () => {
   const page = await loadPage().start();
   for (const key of [{ key: "a" }, { key: "c", metaKey: true }]) {
