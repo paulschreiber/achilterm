@@ -20,6 +20,7 @@ module.exports = [
       "prefer-const": "error",
       "prefer-arrow-callback": "error",
       eqeqeq: "error",
+      curly: ["error", "all"],
     },
   },
 ];
