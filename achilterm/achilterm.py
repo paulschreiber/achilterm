@@ -272,7 +272,7 @@ class Terminal:
         }
         self.other_re = [
             # choosing a character set
-            (r"[()][^ -/\n]", self.esc_ignore),
+            (r"[()][^ -/]", self.esc_ignore),
             # other strings that are ignored
             (r"[P_^]", self.esc_string),
             # Any other, which ends at the first character from "0" on.
@@ -620,7 +620,12 @@ class Terminal:
                 self.buf = i if i == "\x1b" else ""
             elif self.in_string:
                 self.in_string = i != "\x07"
-            elif self.buf or i in self.esc_seq:
+            elif i < " " or i == "\x7f":
+                # As on the console, these act even in the middle of a sequence,
+                # which then carries on.
+                if i in self.esc_seq:
+                    self.esc_seq[i](i)
+            elif self.buf:
                 self.buf += i
                 self.escape()
 

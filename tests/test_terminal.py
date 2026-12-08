@@ -140,6 +140,14 @@ def test_screen_display():
         term = run(f"abcd{sequence}!", height=2)
         assert rows(term) == expected, (sequence, rows(term))
 
+    # Control characters act in the middle of a sequence, which then carries on.
+    for sequence in ("\x1b", "\x1b[", "\x1b[1", "\x1b(", "\x1b#", "\x1b]"):
+        end = {"\x1b(": "B", "\x1b#": "8", "\x1b]": "R"}.get(sequence, "m")
+        if sequence == "\x1b":
+            end = "="
+        term = run(f"a{sequence}\r\n\x00\x07\x7f{end}b")
+        assert rows(term).startswith("a___ b___"), (sequence, rows(term))
+
     # ESC[m resets colors and bold, as does an empty number among others.
     for sequence in ("\x1b[m", "\x1b[0m", "\x1b[1;m"):
         term = run(f"\x1b[1;31;44m{sequence}a")
