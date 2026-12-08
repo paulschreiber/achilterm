@@ -1,11 +1,9 @@
 """Check that the built package installs and runs: its command, page and files,
 and one terminal. The other tests are run with pytest."""
 
-import subprocess
-from importlib.metadata import version
-
 from helpers import (
-    COMMAND,
+    check_page_and_files,
+    check_version,
     fetch,
     new_session,
     start_server,
@@ -16,16 +14,11 @@ from helpers import (
 
 
 def main():
-    reported = subprocess.run(
-        [COMMAND, "--version"], capture_output=True, text=True, check=True
-    ).stdout
-    assert version("achilterm-ng") in reported, reported
+    check_version()
 
     server, _, base = start_server()
     try:
-        assert "github.com/paulschreiber/achilterm" in fetch(base), "no source link"
-        for name in ("achilterm.js", "achilterm.css"):
-            assert fetch(base + name), name
+        check_page_and_files(base)
         session = new_session(f"{base}u")
 
         def send(keys):

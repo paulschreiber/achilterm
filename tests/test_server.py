@@ -16,16 +16,18 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
-from importlib.metadata import version
 from unittest import mock
 
 import pytest
 import webob
+
+from achilterm.achilterm import AchilTerm, RequestHandler, ThreadingWSGIServer
 from helpers import (
     COMMAND,
     announced_address,
     app_screen,
     buffered_environment,
+    check_version,
     connection_refused,
     fetch,
     free_port,
@@ -38,8 +40,6 @@ from helpers import (
     wait_for_screen,
     wait_until,
 )
-
-from achilterm.achilterm import AchilTerm, RequestHandler, ThreadingWSGIServer
 
 
 def test_closed_streams():
@@ -252,7 +252,4 @@ def test_many_descriptors():
 
 
 def test_version():
-    reported = subprocess.run(
-        [COMMAND, "--version"], capture_output=True, text=True, check=True
-    ).stdout
-    assert version("achilterm-ng") in reported, reported
+    check_version()

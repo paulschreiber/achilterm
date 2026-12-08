@@ -2,6 +2,7 @@ import time
 import unittest
 from unittest import mock
 
+from achilterm.achilterm import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
 from helpers import (
     is_running,
     new_app_session,
@@ -13,8 +14,6 @@ from helpers import (
     terminal_query,
     wait_until,
 )
-
-from achilterm.achilterm import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
 
 
 def test_expiry():
@@ -212,9 +211,8 @@ def test_close_reasons():
 
 
 def test_ended_session_is_not_reused(server):
-    # A tab whose shell has ended must never reach a newer terminal. This
-    # runs first, while the next terminal would reuse the ended one's file
-    # descriptor.
+    # A tab whose shell has ended must never reach a newer terminal. On a new
+    # server, the next terminal reuses the ended one's file descriptor.
     server.terminal("stale")
     server.end_shell("stale")
     server.terminal("newer")

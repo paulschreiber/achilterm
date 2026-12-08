@@ -14,9 +14,18 @@ from unittest import mock
 from wsgiref.simple_server import make_server
 
 import webob
+
+from achilterm.achilterm import (
+    AchilTerm,
+    NoLogWSGIRequestHandler,
+    RequestHandler,
+    ThreadingWSGIServer,
+    requested_size,
+)
 from helpers import (
     COMMAND,
     PAGE_HEADERS,
+    check_page_and_files,
     exchange,
     fetch,
     new_session,
@@ -28,14 +37,6 @@ from helpers import (
     status,
     terminal_query,
     terminate,
-)
-
-from achilterm.achilterm import (
-    AchilTerm,
-    NoLogWSGIRequestHandler,
-    RequestHandler,
-    ThreadingWSGIServer,
-    requested_size,
 )
 
 
@@ -191,7 +192,7 @@ def test_content_types():
             assert status(content_type) == 200, content_type
 
 
-def test_stalled_requests():
+def test_stalled_requests(caplog):
     """A silent, trickled or reset request, and a client that stops reading, are
     given up on, but a slow reply isn't cut off."""
     head = (
@@ -283,13 +284,13 @@ def test_stalled_requests():
             # Requests are only logged if asked for.
             assert ("timed out" in errors) == (handler is RequestHandler), errors
         assert not app.multi.proc, "a stalled request started a terminal"
+    # pytest takes logged errors, so they don't reach the stderr checked above.
+    errors = [record for record in caplog.records if record.levelname == "ERROR"]
+    assert not errors, errors
 
 
 def test_page_and_files(server):
-    index = fetch(server.base)
-    assert "github.com/paulschreiber/achilterm" in index, "no source link"
-    for name in ("achilterm.js", "achilterm.css"):
-        assert fetch(server.base + name), name
+    check_page_and_files(server.base)
 
     # Crawlers are asked to stay away. They only read a plain text file.
     headers, robots = exchange(f"{server.base}robots.txt")
