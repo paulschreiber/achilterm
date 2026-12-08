@@ -40,37 +40,47 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
   let timers = [];
   let nextTimer = 1;
 
-  // What the page does with a request. Only this knows how it's sent.
-  class FakeRequest {
-    open(method, url) {
-      Object.assign(this, { method, url, headers: {} });
-    }
-
-    setRequestHeader(name, value) {
-      this.headers[name] = value;
-    }
-
-    send(body) {
-      const request = {
-        method: this.method,
-        url: this.url,
-        headers: this.headers,
-        timeout: this.timeout,
-        fields: Object.fromEntries(new URLSearchParams(body.toString())),
-        reply: async (status, { session = null, body = "" } = {}) => {
-          this.readyState = 4;
-          this.status = status;
-          this.responseText = body;
-          const root = /^(?:<\?xml[^>]*\?>)?<(\w+)/.exec(body);
-          this.responseXML = root && { documentElement: { tagName: root[1] } };
-          this.getResponseHeader = (name) =>
-            name.toLowerCase() === "x-achilterm-session" ? session : null;
-          this.onreadystatechange();
-        },
-        // The connection fails, or no answer arrives in time.
-        fail: () => request.reply(0),
+  // What the page does with a request. Only this and DOMParser below know how
+  // it's sent and read.
+  function fetch(url, { method, headers, body, signal }) {
+    return new Promise((resolve, reject) => {
+      // Lets the page finish with the answer.
+      const settle = () => new Promise(setImmediate);
+      const answer = (status, { session = null, body = "", type = "text/xml" } = {}, read) => {
+        const replyHeaders = new Headers({ "Content-Type": type });
+        if (session) {
+          replyHeaders.set("X-Achilterm-Session", session);
+        }
+        resolve({ status, headers: replyHeaders, text: read ?? (async () => body) });
+        return settle();
       };
-      requests.push(request);
+      requests.push({
+        method,
+        url,
+        headers,
+        timeout: signal.timeout,
+        fields: Object.fromEntries(new URLSearchParams(body.toString())),
+        reply: answer,
+        // The connection fails, or no answer arrives in time.
+        fail: () => {
+          reject(new TypeError("failed to fetch"));
+          return settle();
+        },
+        // The connection fails partway through the answer.
+        cutOff: (status, reply) =>
+          answer(status, reply, () => Promise.reject(new TypeError("cut off"))),
+      });
+    });
+  }
+
+  // Only as much XML as the tests send: one element, perhaps declared.
+  class DOMParser {
+    parseFromString(text) {
+      const whole = /^(?:<\?xml[^>]*\?>)?<(\w+)[^>]*>.*<\/\1>$/s.exec(text);
+      return {
+        documentElement: { tagName: whole?.[1] ?? "parsererror" },
+        getElementsByTagName: () => (whole ? [] : [{}]),
+      };
     }
   }
 
@@ -99,7 +109,9 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
     window,
     navigator: { platform, clipboard },
     URLSearchParams,
-    XMLHttpRequest: FakeRequest,
+    fetch,
+    DOMParser,
+    AbortSignal: { timeout: (timeout) => ({ timeout }) },
   });
   const script = fs.readFileSync(SCRIPT, "utf8");
   vm.runInContext(`${script}\nachilterm.Terminal("term", 80, 25);`, context, { filename: SCRIPT });

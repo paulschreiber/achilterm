@@ -75,83 +75,106 @@ achilterm.Terminal = function (id, width, height) {
     );
   }
 
-  function update() {
-    if (!sending) {
-      sending = true;
-      sled.className = "on";
-      const r = new XMLHttpRequest();
-      params.set("k", keybuf);
-      // Output usually follows input shortly, so wait only 100 ms after this reply,
-      // even if the screen hasn't changed yet, which doubles this.
-      if (keybuf) {
-        rmax = 50;
-      }
-      keybuf = "";
-      pending = false;
-      // After a lost response, ask for the whole screen again.
-      if (retrying) {
-        params.set("f", 1);
-      } else {
-        params.delete("f");
-      }
-      r.open("POST", "u", true);
-      // A request that gets no answer fails, and is tried again.
-      r.timeout = 15000;
-      // Shows the server that this request comes from its own page.
-      r.setRequestHeader("X-Achilterm", "1");
-      r.onreadystatechange = () => {
-        if (r.readyState === 4) {
-          sled.className = "off";
-          const session = r.getResponseHeader("X-Achilterm-Session");
-          const screen = r.status === 200 && r.responseXML;
-          // A screen that starts a session but doesn't name it can't be used,
-          // and asking again would start another terminal each time.
-          const unnamed = screen && !session && !params.get("s");
-          // Keep a new session's ID even if its screen can't be used.
-          if (r.status === 200 && session) {
-            params.set("s", session);
-          }
-          if (screen && session) {
-            if (retrying) {
-              retrying = false;
-              tilde = false;
-              debug("Reconnected. Check the last command: some input may be lost.");
-            }
-            if (screen.documentElement.tagName === "pre") {
-              dterm.innerHTML = r.responseText;
-              div.classList.add("shown");
-              rmax = 100;
-            } else {
-              rmax *= 2;
-              if (rmax > 2000) {
-                rmax = 2000;
-              }
-            }
-            sending = false;
-            // Anything typed or changed while waiting for this reply
-            // goes at once.
-            timeout = window.setTimeout(update, pending ? 1 : rmax);
-          } else if (!unnamed && ([0, 200, 408, 429].includes(r.status) || r.status >= 500)) {
-            // The server or the connection may only be away briefly. Sending
-            // part of what was typed could run the wrong command, so drop it.
-            retrying = true;
-            keybuf = "";
-            sending = false;
-            debug(`Connection lost, retrying. Typing is ignored. Status:${r.status}`);
-            // Without a session, each request starts a terminal: ask less often.
-            timeout = window.setTimeout(update, params.get("s") ? 2000 : 10000);
-          } else {
-            // The server refused this page, and would again.
-            refused = true;
-            debug(
-              unnamed
-                ? "The reply had no session ID. Check that no proxy removes it."
-                : r.responseText || `Connection error status:${r.status}`,
-            );
-          }
-        }
+  // Sends the fields, and returns what came back. The status is 0 if no whole
+  // answer arrived.
+  async function request() {
+    try {
+      const response = await fetch("u", {
+        method: "POST",
+        // Shows the server that this request comes from its own page.
+        headers: { "X-Achilterm": "1" },
+        body: params,
+        // A request that gets no answer fails, and is tried again.
+        signal: AbortSignal.timeout(15000),
+      });
+      return {
+        status: response.status,
+        session: response.headers.get("X-Achilterm-Session"),
+        type: response.headers.get("Content-Type"),
+        text: await response.text(),
       };
-      r.send(params);
+    } catch {
+      return { status: 0, session: null, type: null, text: "" };
+    }
+  }
+
+  // The reply's screen, or null if it isn't whole XML.
+  function parse_screen(type, text) {
+    if (!/[/+]xml\b/i.test(type)) {
+      return null;
+    }
+    const xml = new DOMParser().parseFromString(text, "text/xml");
+    // A parser reports an error in the document it returns.
+    return xml.getElementsByTagName("parsererror").length ? null : xml;
+  }
+
+  async function update() {
+    if (sending) {
+      return;
+    }
+    sending = true;
+    sled.className = "on";
+    params.set("k", keybuf);
+    // Output usually follows input shortly, so wait only 100 ms after this reply,
+    // even if the screen hasn't changed yet, which doubles this.
+    if (keybuf) {
+      rmax = 50;
+    }
+    keybuf = "";
+    pending = false;
+    // After a lost response, ask for the whole screen again.
+    if (retrying) {
+      params.set("f", 1);
+    } else {
+      params.delete("f");
+    }
+    const { status, session, type, text } = await request();
+    sled.className = "off";
+    const screen = status === 200 && parse_screen(type, text);
+    // A screen that starts a session but doesn't name it can't be used,
+    // and asking again would start another terminal each time.
+    const unnamed = screen && !session && !params.get("s");
+    // Keep a new session's ID even if its screen can't be used.
+    if (status === 200 && session) {
+      params.set("s", session);
+    }
+    if (screen && session) {
+      if (retrying) {
+        retrying = false;
+        tilde = false;
+        debug("Reconnected. Check the last command: some input may be lost.");
+      }
+      if (screen.documentElement.tagName === "pre") {
+        dterm.innerHTML = text;
+        div.classList.add("shown");
+        rmax = 100;
+      } else {
+        rmax *= 2;
+        if (rmax > 2000) {
+          rmax = 2000;
+        }
+      }
+      sending = false;
+      // Anything typed or changed while waiting for this reply
+      // goes at once.
+      timeout = window.setTimeout(update, pending ? 1 : rmax);
+    } else if (!unnamed && ([0, 200, 408, 429].includes(status) || status >= 500)) {
+      // The server or the connection may only be away briefly. Sending
+      // part of what was typed could run the wrong command, so drop it.
+      retrying = true;
+      keybuf = "";
+      sending = false;
+      debug(`Connection lost, retrying. Typing is ignored. Status:${status}`);
+      // Without a session, each request starts a terminal: ask less often.
+      timeout = window.setTimeout(update, params.get("s") ? 2000 : 10000);
+    } else {
+      // The server refused this page, and would again.
+      refused = true;
+      debug(
+        unnamed
+          ? "The reply had no session ID. Check that no proxy removes it."
+          : text || `Connection error status:${status}`,
+      );
     }
   }
 
