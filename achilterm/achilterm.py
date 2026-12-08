@@ -223,6 +223,29 @@ def whole_number(value, name, allowed):
     raise ValueError(f"{name} must be a whole number from {smallest} to {largest}")
 
 
+def timeout_seconds(value):
+    """A --timeout as a number, if it's long enough."""
+    with contextlib.suppress(ValueError):
+        number = int(value)
+        if number >= MINIMUM_TIMEOUT:
+            return number
+    raise ValueError(
+        f"timeout must be a whole number of seconds, at least {MINIMUM_TIMEOUT}"
+    )
+
+
+def argument_type(check):
+    """A type for argparse that reports why check() refused a value."""
+
+    def convert(text):
+        try:
+            return check(text)
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(str(error)) from None
+
+    return convert
+
+
 def requested_size(fields):
     """The size a page asks for a new terminal, or the usual size if that's
     missing or no terminal can have it."""
@@ -1429,7 +1452,7 @@ def main():
     parser.add_argument(
         "-p",
         "--port",
-        type=int,
+        type=argument_type(lambda text: whole_number(text, "port", PORTS)),
         default=8022,
         help="set the TCP port (default: %(default)s)",
     )
@@ -1454,25 +1477,28 @@ def main():
     parser.add_argument(
         "-w",
         "--width",
+        type=argument_type(lambda text: whole_number(text, "width", WIDTHS)),
         default=DEFAULT_WIDTH,
         help=f"set the width, from {WIDTHS[0]} to {WIDTHS[-1]} (default: %(default)s)",
     )
     parser.add_argument(
         "-H",
         "--height",
+        type=argument_type(lambda text: whole_number(text, "height", HEIGHTS)),
         default=DEFAULT_HEIGHT,
         help=f"set the height, from {HEIGHTS[0]} to {HEIGHTS[-1]} "
         "(default: %(default)s)",
     )
     parser.add_argument(
         "--timeout",
-        type=int,
+        type=argument_type(timeout_seconds),
         default=DEFAULT_TIMEOUT,
         help="close a terminal not shown by a browser for this many seconds "
         f"(default: %(default)s, at least {MINIMUM_TIMEOUT})",
     )
     parser.add_argument(
         "--allow-host",
+        type=argument_type(allowed_host),
         action="append",
         dest="allow_hosts",
         default=[],
@@ -1481,20 +1507,6 @@ def main():
         "(default: only localhost, 127.0.0.1 and ::1)",
     )
     args = parser.parse_args()
-    if args.port not in PORTS:
-        parser.error(f"--port must be from {PORTS[0]} to {PORTS[-1]}")
-    if args.timeout < MINIMUM_TIMEOUT:
-        parser.error(f"--timeout must be at least {MINIMUM_TIMEOUT} seconds")
-    try:
-        width = whole_number(args.width, "--width", WIDTHS)
-        height = whole_number(args.height, "--height", HEIGHTS)
-    except ValueError as error:
-        parser.error(str(error))
-    for host in args.allow_hosts:
-        try:
-            allowed_host(host)
-        except ValueError as error:
-            parser.error(f"--allow-host: {error}")
     if args.log:
         handler_class = RequestHandler
     else:
@@ -1513,8 +1525,8 @@ def main():
     at = AchilTerm(
         args.cmd,
         index_file=args.index_file,
-        width=width,
-        height=height,
+        width=args.width,
+        height=args.height,
         timeout=args.timeout,
         allow_hosts=args.allow_hosts,
     )
