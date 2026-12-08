@@ -6,7 +6,7 @@ achilterm.Terminal = function (id, width, height) {
   let timeout;
   // typed or pasted, and not yet sent
   let keybuf = "";
-  let sending = 0;
+  let sending = false;
   // something was typed or changed that the next request is to carry
   let pending = false;
   // retrying after a lost connection, or refused by the server for good
@@ -34,8 +34,7 @@ achilterm.Terminal = function (id, width, height) {
   function opt_add(opt, name) {
     opt.className = "off";
     opt.innerHTML = ` ${name} `;
-    dstat.appendChild(opt);
-    dstat.appendChild(document.createTextNode(" "));
+    dstat.append(opt, " ");
   }
 
   function do_color(event) {
@@ -77,8 +76,8 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   function update() {
-    if (sending === 0) {
-      sending = 1;
+    if (!sending) {
+      sending = true;
       sled.className = "on";
       const r = new XMLHttpRequest();
       params.set("k", keybuf);
@@ -128,7 +127,7 @@ achilterm.Terminal = function (id, width, height) {
                 rmax = 2000;
               }
             }
-            sending = 0;
+            sending = false;
             // Anything typed or changed while waiting for this reply
             // goes at once.
             timeout = window.setTimeout(update, pending ? 1 : rmax);
@@ -137,7 +136,7 @@ achilterm.Terminal = function (id, width, height) {
             // part of what was typed could run the wrong command, so drop it.
             retrying = true;
             keybuf = "";
-            sending = 0;
+            sending = false;
             debug(`Connection lost, retrying. Typing is ignored. Status:${r.status}`);
             // Without a session, each request starts a terminal: ask less often.
             timeout = window.setTimeout(update, params.get("s") ? 2000 : 10000);
@@ -160,7 +159,7 @@ achilterm.Terminal = function (id, width, height) {
   // While reconnecting, requests keep to their slower pace.
   function update_soon() {
     pending = true;
-    if (sending === 0 && !retrying) {
+    if (!sending && !retrying) {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(update, 1);
     }
@@ -389,26 +388,23 @@ achilterm.Terminal = function (id, width, height) {
   function confirm_leaving(ev) {
     if (params.get("s") && !refused) {
       ev.preventDefault();
-      ev.returnValue = true; // for older browsers
     }
   }
 
   function init() {
-    sled.appendChild(document.createTextNode("\xb7"));
+    sled.append("\xb7");
     sled.className = "off";
-    dstat.appendChild(sled);
-    dstat.appendChild(document.createTextNode(" "));
+    dstat.append(sled, " ");
     opt_add(opt_color, "Colors");
     opt_color.className = "on";
     opt_add(opt_paste, "Paste");
-    dstat.appendChild(sdebug);
+    dstat.append(sdebug);
     dstat.className = "stat";
-    div.appendChild(dstat);
-    div.appendChild(dterm);
+    div.append(dstat, dterm);
     opt_color.addEventListener("click", do_color, true);
     opt_paste.addEventListener("click", do_paste, true);
-    document.onkeypress = keypress;
-    document.onkeydown = keydown;
+    document.addEventListener("keypress", keypress);
+    document.addEventListener("keydown", keydown);
     window.addEventListener("beforeunload", confirm_leaving);
     window.addEventListener("blur", forget_tilde);
     timeout = window.setTimeout(update, 100);
