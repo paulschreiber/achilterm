@@ -31,6 +31,14 @@ achilterm.Terminal = function (id, width, height) {
     sdebug.textContent = s;
   }
 
+  // A message about something other than the connection, which mustn't replace
+  // that it's lost, or why the page was refused.
+  function notice(s) {
+    if (!retrying && !refused) {
+      debug(s);
+    }
+  }
+
   function opt_add(opt, name) {
     opt.className = "off";
     opt.innerHTML = ` ${name} `;
@@ -38,8 +46,6 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   function do_color(event) {
-    // A click ends the wait that follows Option-N.
-    forget_tilde();
     if (refused) {
       return;
     }
@@ -49,21 +55,17 @@ achilterm.Terminal = function (id, width, height) {
     } else {
       params.delete("c");
     }
-    // While reconnecting, keep saying that typing is ignored.
-    if (!retrying) {
-      debug(`Color ${opt_color.className}`);
-    }
+    notice(`Color ${opt_color.className}`);
     update_soon();
   }
 
   function do_paste(event) {
-    forget_tilde();
     if (refused) {
       return;
     }
     // Browsers only offer the clipboard to pages served over HTTPS or from localhost.
     if (!navigator.clipboard?.readText) {
-      debug("Paste needs HTTPS or localhost");
+      notice("Paste needs HTTPS or localhost");
       return;
     }
     navigator.clipboard.readText().then(
@@ -76,7 +78,7 @@ achilterm.Terminal = function (id, width, height) {
         }
       },
       () => {
-        debug("Clipboard access was denied");
+        notice("Clipboard access was denied");
       },
     );
   }
@@ -414,7 +416,8 @@ achilterm.Terminal = function (id, width, height) {
     }
   }
 
-  // A key pressed after leaving the window isn't what follows Option-N.
+  // A key pressed after leaving the window or clicking isn't what follows
+  // Option-N.
   function forget_tilde() {
     tilde = false;
   }
@@ -446,6 +449,7 @@ achilterm.Terminal = function (id, width, height) {
     document.onkeydown = keydown;
     window.addEventListener("beforeunload", confirm_leaving);
     window.addEventListener("blur", forget_tilde);
+    window.addEventListener("mousedown", forget_tilde);
     timeout = window.setTimeout(update, 100);
   }
 

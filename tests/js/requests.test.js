@@ -149,11 +149,14 @@ test("the Colors option changes what is asked for", async () => {
   assert.equal(page.next().fields.c, undefined);
 });
 
-test("the Colors option leaves the lost connection message", async () => {
+test("the options leave the lost connection message", async () => {
   const page = await loadPage().start();
   await page.next().fail();
   const message = page.message;
   page.colors.listeners.click();
+  assert.equal(page.message, message);
+  // There's no clipboard, which would otherwise be said.
+  page.paste.listeners.click();
   assert.equal(page.message, message);
 });
 
