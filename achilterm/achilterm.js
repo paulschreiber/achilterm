@@ -388,6 +388,7 @@ achilterm.Terminal = function (id, width, height) {
   function confirm_leaving(ev) {
     if (params.get("s") && !refused) {
       ev.preventDefault();
+      ev.returnValue = true; // for browsers where that isn't enough
     }
   }
 
@@ -403,8 +404,10 @@ achilterm.Terminal = function (id, width, height) {
     div.append(dstat, dterm);
     opt_color.addEventListener("click", do_color, true);
     opt_paste.addEventListener("click", do_paste, true);
-    document.addEventListener("keypress", keypress);
-    document.addEventListener("keydown", keydown);
+    // Assigned, not added, so that if a page has several terminals, only the
+    // last one gets the keys.
+    document.onkeypress = keypress;
+    document.onkeydown = keydown;
     window.addEventListener("beforeunload", confirm_leaving);
     window.addEventListener("blur", forget_tilde);
     timeout = window.setTimeout(update, 100);
