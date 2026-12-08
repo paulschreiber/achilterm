@@ -32,7 +32,11 @@ function event(properties) {
   };
 }
 
-function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
+function loadPage({
+  platform = "Linux x86_64",
+  clipboard,
+  baseURI = "http://localhost:8022/",
+} = {}) {
   const container = element();
   const created = [];
   const requests = [];
@@ -56,7 +60,7 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
       };
       requests.push({
         method,
-        url,
+        url: url.toString(),
         headers,
         timeout: signal.timeout,
         fields: Object.fromEntries(new URLSearchParams(body.toString())),
@@ -85,6 +89,7 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
   }
 
   const document = {
+    baseURI,
     getElementById: () => container,
     createElement: () => {
       const node = element();
@@ -108,6 +113,7 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
     document,
     window,
     navigator: { platform, clipboard },
+    URL,
     URLSearchParams,
     fetch,
     DOMParser,

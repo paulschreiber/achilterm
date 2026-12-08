@@ -75,11 +75,17 @@ achilterm.Terminal = function (id, width, height) {
     );
   }
 
+  // Where requests go. fetch refuses an address with a username and password,
+  // which a page's own may have. The browser still sends them.
+  const address = new URL("u", document.baseURI);
+  address.username = "";
+  address.password = "";
+
   // Sends the fields, and returns what came back. The status is 0 if no whole
   // answer arrived.
   async function request() {
     try {
-      const response = await fetch("u", {
+      const response = await fetch(address, {
         method: "POST",
         // Shows the server that this request comes from its own page.
         headers: { "X-Achilterm": "1" },
