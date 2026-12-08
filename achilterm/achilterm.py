@@ -87,9 +87,7 @@ LINE_DRAWING = dict(
 )
 
 # Controls that end a sequence they're in the middle of, doing nothing else.
-ENDS_SEQUENCE = frozenset(
-    map(chr, [*range(1, 5), 6, *range(16, 24), 25, *range(28, 32)])
-)
+ENDS_SEQUENCE = frozenset(map(chr, [*range(1, 7), *range(16, 24), 25, *range(28, 32)]))
 
 # The terminal setting that has Backspace erase a whole UTF-8 character. Python
 # only names it from 3.13, and it's the same number on both of these.
@@ -316,15 +314,14 @@ class Terminal:
 
     def init(self):
         self.esc_seq = {
-            "\x05": self.esc_da,
             "\x08": self.esc_0x08,
             "\x09": self.esc_0x09,
             "\x0a": self.esc_0x0a,
             "\x0b": self.esc_0x0a,
             "\x0c": self.esc_0x0a,
             "\x0d": self.esc_0x0d,
-            "\x0e": self.esc_shift_out,
-            "\x0f": self.esc_shift_in,
+            "\x0e": self.esc_shift,
+            "\x0f": self.esc_shift,
             "\x1b)0": self.esc_g1,
             "\x1b)B": self.esc_g1,
             "\x1b)K": self.esc_g1,
@@ -397,16 +394,13 @@ class Terminal:
         self.max_clusters = 2 * self.width * self.height
         self.st = 0
         self.sb = self.height - 1
-        self.cx_bak = self.cx = 0
-        self.cy_bak = self.cy = 0
+        self.cx = self.cy = 0
         self.cl = 0
         # Shifting out selects the second character set, which starts as the
         # line-drawing one. The first is ignored, as it is in UTF-8.
-        self.shifted = False
-        self.g1_lines = True
-        self.charmap = {}
+        self.set_charset(False, True)
         self.set_pen(Pen())
-        self.pen_bak = self.pen
+        self.esc_save("")
         self.buf = ""
         # in a title or other string, whose text is ignored
         self.in_string = False
@@ -566,22 +560,23 @@ class Terminal:
         self.cx_bak = self.cx
         self.cy_bak = self.cy
         self.pen_bak = self.pen
+        self.charset_bak = self.shifted, self.g1_lines
 
     def esc_restore(self, s):
         self.cx = self.cx_bak
         self.cy = self.cy_bak
         self.cl = 0
         self.set_pen(self.pen_bak)
+        # As on the console, restoring can shift back in, but not out.
+        shifted, g1_lines = self.charset_bak
+        self.set_charset(self.shifted and shifted, g1_lines)
 
     def set_charset(self, shifted, g1_lines):
         self.shifted, self.g1_lines = shifted, g1_lines
         self.charmap = LINE_DRAWING if shifted and g1_lines else {}
 
-    def esc_shift_out(self, s):
-        self.set_charset(True, self.g1_lines)
-
-    def esc_shift_in(self, s):
-        self.set_charset(False, self.g1_lines)
+    def esc_shift(self, s):
+        self.set_charset(s == "\x0e", self.g1_lines)
 
     def esc_g1(self, s):
         self.set_charset(self.shifted, s[-1] == "0")
@@ -778,7 +773,7 @@ class Terminal:
                 # ESC starts a sequence, and these abandon any under way.
                 self.in_string = False
                 self.buf = i if i == "\x1b" else ""
-            elif self.in_string:
+            elif self.in_string and i not in "\x0e\x0f":
                 self.in_string = i != "\x07"
             elif i < " " or i == "\x7f":
                 # The usual control characters act even in the middle of a
