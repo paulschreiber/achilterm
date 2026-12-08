@@ -236,7 +236,8 @@ Changelog
    ``achilterm.Terminal``, which no longer returns an object.
    ``window.achilterm`` is no longer set: use ``achilterm``
 
--  Don't hide the output that follows an unsupported escape sequence
+-  Don't hide the output that follows an unsupported or interrupted escape
+   sequence
 
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
