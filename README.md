@@ -229,7 +229,8 @@ Changelog
    [Baseline widely available](https://web.dev/baseline) features
 
 -  Remove ``achilterm.Terminal_ctor``; custom pages should call
-   ``achilterm.Terminal``, which no longer returns an object
+   ``achilterm.Terminal``, which no longer returns an object.
+   ``window.achilterm`` is no longer set: use ``achilterm``
 
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
