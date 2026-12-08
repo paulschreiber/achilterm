@@ -236,26 +236,15 @@ class Terminal:
             "\x0b": self.esc_0x0a,
             "\x0c": self.esc_0x0a,
             "\x0d": self.esc_0x0d,
-            "\x1b#8": self.esc_ignore,
-            "\x1b=": self.esc_ignore,
-            "\x1b>": self.esc_ignore,
             "\x1b[c": self.esc_da,
             "\x1b[0c": self.esc_da,
             "\x1b7": self.esc_save,
             "\x1b8": self.esc_restore,
-            # ends a title or other string
-            "\x1b\\": self.esc_ignore,
             "\x1bD": self.esc_0x0a,
             "\x1bE": self.esc_next_line,
-            "\x1bH": self.esc_ignore,
             "\x1bM": self.esc_ri,
-            "\x1bN": self.esc_ignore,
-            "\x1bO": self.esc_ignore,
             "\x1bZ": self.esc_da,
-            "\x1ba": self.esc_ignore,
             "\x1bc": self.reset,
-            "\x1bn": self.esc_ignore,
-            "\x1bo": self.esc_ignore,
         }
         # Sequences matched by pattern, grouped by the character after ESC so
         # that each is only tried on its own kind.
@@ -283,9 +272,9 @@ class Terminal:
         }
         self.other_re = [
             # choosing a character set
-            (r"[()].", self.esc_ignore),
+            (r"[()][^ -/]", self.esc_ignore),
             # other strings that are ignored
-            (r"[P_^]", self.esc_string),
+            (r"[P_^Xk]", self.esc_string),
             # Any other, which ends at the first character from "0" on.
             (r"[ -/]*[^\x00-/\x7f]", self.esc_ignore),
         ]
