@@ -92,8 +92,8 @@ def test_output_fault(caplog):
                     break
             assert response.status_code == 410, response.status
             assert "server error" in response.text, response.text
-            errors = [record.exc_info[0] for record in caplog.records]
-            assert errors == [RuntimeError], errors
+            errors = [(record.name, record.exc_info[0]) for record in caplog.records]
+            assert errors == [("achilterm.achilterm", RuntimeError)], errors
         assert post(app, other).status_code == 200
         assert app.multi.thread.is_alive()
 
@@ -196,7 +196,8 @@ def test_last_output(caplog):
         app.multi.last_screens[session]["term"].dumphtml = None
         caplog.clear()
         response = post(app, session)
-        assert caplog.records, "the error wasn't logged"
+        names = [record.name for record in caplog.records]
+        assert "achilterm.achilterm" in names, "the error wasn't logged"
         assert response.status_code == 410, response.status
         assert "server error" in response.text, response.text
 
