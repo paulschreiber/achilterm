@@ -1,0 +1,300 @@
+import io
+import re
+import select
+import socket
+import struct
+import subprocess
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from unittest import mock
+from wsgiref.simple_server import make_server
+
+import webob
+from helpers import (
+    COMMAND,
+    PAGE_HEADERS,
+    exchange,
+    fetch,
+    new_session,
+    post,
+    refusal,
+    running_app,
+    screen_text,
+    start_server,
+    status,
+    terminal_query,
+    terminate,
+)
+
+from achilterm.achilterm import (
+    AchilTerm,
+    NoLogWSGIRequestHandler,
+    RequestHandler,
+    ThreadingWSGIServer,
+    requested_size,
+)
+
+
+def test_access():
+    # Leading zeros don't make a number octal, which would make 0100 less than 90.
+    server, port, base = start_server(
+        "--allow-host=Terminal.Example.com:443", "--timeout=0100"
+    )
+    url = f"{base}u"
+    try:
+        # Only requests from the terminal page.
+        assert status(url, terminal_query(), headers={}) == 403
+
+        # The server chooses a new terminal's session ID, and only an ID it
+        # issued reaches a terminal. One from before a restart, say, is refused.
+        session = new_session(url)
+        assert re.fullmatch("[0-9a-f]{32}", session), session
+        assert new_session(url) != session
+        assert status(url, urllib.parse.urlencode({"k": ""}).encode()) == 400
+        for unknown in ("1", "a" * 32, session[:-1], session + "a"):
+            code, text = refusal(url, terminal_query(unknown))
+            assert code == 410, (unknown, code)
+            assert "session has ended. Reload" in text, text
+
+        # Only for localhost and the names that were allowed.
+        for host, expected in (
+            (f"localhost:{port}", 200),
+            ("[::1]", 200),
+            ("terminal.example.com", 200),
+            ("attacker.example", 403),
+            ("localhost.attacker.example", 403),
+            ("", 403),
+        ):
+            headers = {**PAGE_HEADERS, "Host": host}
+            assert status(base, headers=headers) == expected, host
+            assert status(url, terminal_query(session), headers) == expected, host
+
+        # The whole screen is sent again when asked for, even if unchanged.
+        time.sleep(1)
+        fetch(url, terminal_query(session))
+        assert "<idem>" in fetch(url, terminal_query(session))
+        assert "<pre" in fetch(url, terminal_query(session, f=1))
+
+        # Other websites may not frame the page.
+        with urllib.request.urlopen(base, timeout=10) as response:
+            assert response.headers["X-Frame-Options"] == "SAMEORIGIN"
+    finally:
+        errors = terminate(server)[1].decode()
+    assert "Traceback" not in errors, errors
+
+    for option in (
+        "unexpected",
+        "--timeout=89",
+        "--timeout=0x100",
+        "--timeout=300.5",
+        "--port=abc",
+        "--port=",
+        "--port=-1",
+        "--port=65536",
+        "--width=abc",
+        "--width=2",
+        "--height=100",
+        "--allow-host=[nonsense",
+        "--allow-host=https://terminal.example.com",
+        "--allow-host=*.example.com",
+        "--allow-host=a.example,b.example",
+    ):
+        result = subprocess.run(
+            [COMMAND, option], capture_output=True, timeout=10, check=False
+        )
+        assert result.returncode == 2, (option, result)
+        assert b"Traceback" not in result.stderr, (option, result)
+
+
+def test_sizes():
+    """A new terminal has the size asked for, or the usual one if it can't."""
+    usual = (80, 25)
+    for width, height, expected in (
+        ("80", "25", usual),
+        ("3", "3", (3, 3)),
+        ("255", "99", (255, 99)),
+        ("080", "09", (80, 9)),
+        ("2", "30", usual),
+        ("256", "30", usual),
+        ("100", "2", usual),
+        ("100", "100", usual),
+        ("-80", "30", usual),
+        ("abc", "30", usual),
+        ("100", "", usual),
+        ("8.5", "30", usual),
+        ("9" * 5000, "30", usual),
+        (None, "30", usual),
+    ):
+        size = requested_size({"w": width, "h": height})
+        assert size == expected, (str(width)[:20], height, size)
+    assert requested_size({}) == usual
+
+    # The page's settings are checked the same way, and may have leading zeros.
+    for options in (
+        {"width": 256},
+        {"height": 2},
+        {"width": None},
+        {"width": 80.5},
+        {"height": float("inf")},
+        {"width": "0x50"},
+    ):
+        with unittest.TestCase().assertRaisesRegex(ValueError, "must be a whole"):
+            AchilTerm(**options)
+    with running_app("sleep 30", width="0100", height="030") as app:
+        page = webob.Request.blank("/").get_response(app).text
+        assert '("term",100,30)' in page, page
+        for fields, expected in (
+            ({"w": 100, "h": 30}, (100, 30)),
+            ({"w": "abc", "h": 30}, usual),
+        ):
+            response = post(app, **fields)
+            assert response.status_code == 200, (fields, response.status)
+            response.decode_content()
+            rows = screen_text(response.text).splitlines()
+            assert (len(rows[0]), len(rows)) == expected, (fields, len(rows))
+
+
+def test_content_types():
+    """Only a whole URL-encoded UTF-8 form, as the page sends, reaches a terminal."""
+    form = "application/x-www-form-urlencoded"
+    upload = webob.Request.blank("/u", POST={"s": "", "k": ("k", b"x")})
+    plain = terminal_query()
+    with running_app("sleep 30") as app:
+
+        def status(content_type, body=plain, **environ):
+            headers = {**PAGE_HEADERS, "Content-Type": content_type}
+            request = webob.Request.blank(
+                "/u", method="POST", body=body, headers=headers
+            )
+            request.environ.update(environ)
+            return request.get_response(app).status_code
+
+        for content_type, body in (
+            (f"{form};charset=nonsense", plain),
+            (f"{form};charset=latin-1", plain),
+            ("multipart/form-data", plain),
+            (upload.headers["Content-Type"], upload.body),
+            ("text/plain", plain),
+            ("", plain),
+        ):
+            assert status(content_type, body) == 415, content_type
+        # Less arrives than was announced, as when a connection drops.
+        arriving = {"wsgi.input": io.BytesIO(b"s="), "webob.is_body_seekable": False}
+        assert status(form, CONTENT_LENGTH="1000", **arriving) == 408
+        assert not app.multi.proc, "a refused request started a terminal"
+        # The browser names the character set; other clients may not.
+        for content_type in (form, f"{form};charset=UTF-8", f"{form}; charset=utf8"):
+            assert status(content_type) == 200, content_type
+
+
+def test_stalled_requests():
+    """A silent, trickled or reset request, and a client that stops reading, are
+    given up on, but a slow reply isn't cut off."""
+    head = (
+        b"POST /u HTTP/1.1\r\nHost: localhost\r\nX-Achilterm: 1\r\n"
+        b"Content-Type: application/x-www-form-urlencoded\r\n"
+        b"Content-Length: 100\r\n"
+    )
+    page = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    limit = 0.5
+    size = 2**25
+
+    def exchange_bytes(server, sent, pause=0, between=0):
+        """All that comes back, read after a pause, and a megabyte at a time."""
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            link.sendall(sent)
+            time.sleep(pause)
+            reply = bytearray()
+            with link.makefile("rb") as replies:
+                while data := replies.read(2**20):
+                    reply += data
+                    time.sleep(between)
+            return bytes(reply)
+
+    def trickle(server):
+        """Seconds until a request sent a byte at a time is given up on."""
+        start = time.monotonic()
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            while time.monotonic() < start + 10:
+                try:
+                    link.sendall(b"G")
+                except OSError:
+                    break
+                if select.select([link], [], [], limit / 5)[0]:
+                    break
+        return time.monotonic() - start
+
+    def reset(server, sent):
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            link.sendall(sent)
+            time.sleep(0.1)
+            # closing with this resets the connection
+            linger = struct.pack("ii", 1, 0)
+            link.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+        time.sleep(0.1)
+
+    with (
+        mock.patch.object(RequestHandler, "timeout", limit),
+        mock.patch.object(RequestHandler, "deadline", limit * 3),
+        running_app("sleep 30") as app,
+    ):
+        # Far more than the connection holds while nothing is being read.
+        app.files["index"] = "x" * size
+        for handler in (RequestHandler, NoLogWSGIRequestHandler):
+            with (
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                make_server(
+                    "127.0.0.1",
+                    0,
+                    app,
+                    server_class=ThreadingWSGIServer,
+                    handler_class=handler,
+                ) as server,
+            ):
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                try:
+                    # Nothing at all, part of the headers, and part of the body.
+                    for sent, expected in (
+                        (b"", b""),
+                        (head, b""),
+                        (head + b"\r\ns=", b"HTTP/1.0 408 "),
+                    ):
+                        reply = exchange_bytes(server, sent)
+                        assert reply[:13] == expected, (sent, reply)
+                    # These don't depend on logging, so one handler is enough.
+                    if handler is RequestHandler:
+                        # Longer altogether than either limit, but never stopping.
+                        reply = exchange_bytes(server, page, between=limit / 10)
+                        body = reply.partition(b"\r\n\r\n")[2]
+                        assert len(body) == size, len(body)
+                        reply = exchange_bytes(server, page, pause=limit * 3)
+                        assert len(reply) < size, "a reply nobody read was kept"
+                        assert trickle(server) < limit * 6, "a trickle was waited for"
+                    for sent in (b"POS", head, head + b"\r\ns="):
+                        reset(server, sent)
+                finally:
+                    server.shutdown()
+            errors = stderr.getvalue()
+            assert "Traceback" not in errors, errors
+            # Requests are only logged if asked for.
+            assert ("timed out" in errors) == (handler is RequestHandler), errors
+        assert not app.multi.proc, "a stalled request started a terminal"
+
+
+def test_page_and_files(server):
+    index = fetch(server.base)
+    assert "github.com/paulschreiber/achilterm" in index, "no source link"
+    for name in ("achilterm.js", "achilterm.css"):
+        assert fetch(server.base + name), name
+
+    # Crawlers are asked to stay away. They only read a plain text file.
+    headers, robots = exchange(f"{server.base}robots.txt")
+    assert headers.get_content_type() == "text/plain", headers
+    assert robots == "User-agent: *\nDisallow: /\n", robots
+
+    # Keystrokes must not be accepted in an address, which may be logged.
+    assert status(f"{server.base}u?s=get&w=80&h=25&c=1&k=x") == 405
