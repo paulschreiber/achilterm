@@ -242,6 +242,9 @@ Changelog
 -  Support 256, RGB and bright colors, and turning off bold, reverse and each
    color by itself
 
+-  Show dim, italic, underlined and blinking text as the Linux console does,
+   and erase with the current background color
+
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and

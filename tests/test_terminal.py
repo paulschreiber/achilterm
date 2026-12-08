@@ -174,6 +174,22 @@ def test_screen_display():
         # red, green and blue
         ("38;2;0;170;0;48;2;200;200;0", (2, 3)),
         ("38;5;256", (15, 0)),  # past the end, as the console has it
+        # dim, italic and underline have colors of their own
+        ("31;2", (8, 0)),
+        ("1;2", (8, 0)),
+        ("2;1;31", (9, 0)),
+        ("31;2;22", (1, 0)),
+        ("2;38;5;1", (1, 0)),
+        ("31;4", (6, 0)),
+        ("31;21;24", (1, 0)),
+        ("31;4;3", (2, 0)),
+        ("31;3;23", (1, 0)),
+        ("1;4", (14, 0)),
+        ("31;44;4;7", (4, 6)),
+        ("2;7", (8, 0)),
+        # blink shows as a bright background
+        ("44;5", (7, 12)),
+        ("44;5;25", (7, 4)),
         # If too few numbers follow, only the 5 or 2 is used up.
         ("38;5", (7, 0)),
         ("38;2;1;31", (9, 0)),
@@ -183,6 +199,23 @@ def test_screen_display():
         cell = run(f"\x1b[{codes}ma").scr[0]
         bg, fg = divmod(cell >> 24, 256)
         assert (fg, bg) == colors, (codes, fg, bg)
+
+    # Erased cells, and those that scrolling, inserting or deleting leaves, take
+    # the current colors, though not bold, underline or reverse.
+    for sequence, cell in (
+        ("\x1b[2J", 0),
+        ("\x1b[K", 0),
+        ("\x1b[X", 0),
+        ("\x1b[@", 0),
+        ("\x1b[P", 3),
+        ("\x1b[L", 0),
+        ("\x1b[M", 12),
+        ("\x1bM", 0),
+        ("\x1b[4;1H\n", 12),
+    ):
+        term = run(f"\x1b[1;4;7;31;44m{sequence}")
+        assert divmod(term.scr[cell] >> 24, 256) == (4, 1), (sequence, cell)
+        assert chr(term.scr[cell] & 0xFFFFFF) == " ", (sequence, cell)
 
     # Restoring the cursor restores the colors too.
     for save, restore in (("\x1b7", "\x1b8"), ("\x1b[s", "\x1b[u")):

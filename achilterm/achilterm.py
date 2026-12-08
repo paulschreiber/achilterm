@@ -238,13 +238,38 @@ class Pen(typing.NamedTuple):
     fg: int = DEFAULT_FG
     bg: int = 0
     bold: bool = False
+    dim: bool = False  # at most one of these two
+    italic: bool = False
+    underline: bool = False
+    blink: bool = False
     reverse: bool = False
 
     @property
     def sgr(self):
-        fg, bg = (self.bg, self.fg) if self.reverse else (self.fg, self.bg)
-        # Bold shows as the bright color. Backgrounds have no bright ones.
-        return bg << 8 | fg | (8 if self.bold else 0)
+        """The foreground and background shown, as the console works them out."""
+        # These attributes show as colors of their own, the first that applies.
+        if self.italic:
+            fg = 2  # green
+        elif self.underline:
+            fg = 6  # cyan
+        elif self.dim:
+            fg = 8  # dark grey
+        else:
+            fg = self.fg
+        bg = self.bg
+        if self.reverse:  # which leaves each one's brightness where it is
+            fg, bg = fg & 8 | bg & 7, bg & 8 | fg & 7
+        # Blinking shows as a bright background, and bold as a bright color.
+        if self.blink:
+            bg ^= 8
+        if self.bold:
+            fg ^= 8
+        return bg << 8 | fg
+
+    @property
+    def erase_sgr(self):
+        """The colors of erased cells."""
+        return Pen(fg=self.fg, bg=self.bg, blink=self.blink).sgr
 
     def with_rgb(self, foreground, rgb):
         """With the nearest of the console's colors to the one given."""
@@ -254,8 +279,8 @@ class Pen(typing.NamedTuple):
         most = max(rgb)
         hue = sum(bit for bit, n in zip((1, 2, 4), rgb) if n > most // 2)
         if hue == 7 and most <= 0x55:
-            return self._replace(fg=0, bold=True)  # dark grey
-        return self._replace(fg=hue, bold=most > 0xAA)
+            return self._replace(fg=0, bold=True, dim=False)  # dark grey
+        return self._replace(fg=hue, bold=most > 0xAA, dim=False)
 
 
 class Terminal:
@@ -382,7 +407,7 @@ class Terminal:
         self.split(self.width * y1 + x1)
         self.split(self.width * y2 + x2 + 1)
         w = self.width * (y2 - y1) + x2 - x1 + 1
-        z = array.array("q", [BLANK]) * w
+        z = array.array("q", [self.blank]) * w
         self.scr[self.width * y1 + x1 : self.width * y2 + x2 + 1] = z
 
     # Each of these moves n cells or rows at once, where n is no more than there
@@ -503,6 +528,7 @@ class Terminal:
     def set_pen(self, pen):
         self.pen = pen
         self.sgr = pen.sgr
+        self.blank = pen.erase_sgr << CHAR_BITS | ord(" ")
 
     def esc_save(self, s):
         self.cx_bak = self.cx
@@ -627,10 +653,14 @@ class Terminal:
             i = codes.popleft()
             if i == 0:
                 pen = Pen()
-            elif i == 1:
-                pen = pen._replace(bold=True)
-            elif i == 22:
-                pen = pen._replace(bold=False)
+            elif i in (1, 2, 22):
+                pen = pen._replace(bold=i == 1, dim=i == 2)
+            elif i in (3, 23):
+                pen = pen._replace(italic=i == 3)
+            elif i in (4, 21, 24):
+                pen = pen._replace(underline=i != 24)
+            elif i in (5, 25):
+                pen = pen._replace(blink=i == 5)
             elif i in (7, 27):
                 pen = pen._replace(reverse=i == 7)
             elif 30 <= i <= 37:
@@ -642,7 +672,7 @@ class Terminal:
             elif i == 49:
                 pen = pen._replace(bg=0)
             elif 90 <= i <= 97:
-                pen = pen._replace(fg=i - 90, bold=True)
+                pen = pen._replace(fg=i - 90, bold=True, dim=False)
             elif 100 <= i <= 107:
                 pen = pen._replace(bg=i - 100)
             elif i in (38, 48) and codes:

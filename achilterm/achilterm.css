@@ -67,6 +67,14 @@ pre.term span.b4  { background-color: #00b; }
 pre.term span.b5  { background-color: #b0b; }
 pre.term span.b6  { background-color: #0bb; }
 pre.term span.b7  { background-color: #bbb; }
+pre.term span.b8  { background-color: #666; }
+pre.term span.b9  { background-color: #f00; }
+pre.term span.b10 { background-color: #0f0; }
+pre.term span.b11 { background-color: #ff0; }
+pre.term span.b12 { background-color: #00f; }
+pre.term span.b13 { background-color: #f0f; }
+pre.term span.b14 { background-color: #0ff; }
+pre.term span.b15 { background-color: #fff; }
 
 body { background-color: #888; }
 #term {
