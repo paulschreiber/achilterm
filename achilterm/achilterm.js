@@ -1,4 +1,6 @@
-const achilterm = {};
+// var, so that a custom index page can also use window.achilterm.
+// eslint-disable-next-line no-var
+var achilterm = {};
 achilterm.Terminal = function (id, width, height) {
   // The fields sent with every request. c asks for colors. s is the session ID:
   // while it's empty, the server starts a new session and returns its ID.

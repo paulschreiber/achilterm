@@ -228,6 +228,9 @@ Changelog
 -  The terminal page needs a browser that supports
    [Baseline widely available](https://web.dev/baseline) features
 
+-  Remove ``achilterm.Terminal_ctor``; custom pages should call
+   ``achilterm.Terminal``, which no longer returns an object
+
 -  Serve a ``robots.txt`` that asks crawlers not to fetch anything
 
 -  Give wide characters, such as Chinese ones and most emoji, two cells, and
