@@ -32,6 +32,7 @@ repos:
         additional_dependencies:
           - eslint@10.16.0
           - '@eslint/js@10.0.1'
+          - '@stylistic/eslint-plugin@6.1.0'
           - globals@17.14.0
 
   - repo: https://github.com/JoC0de/pre-commit-prettier
