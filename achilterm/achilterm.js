@@ -37,15 +37,22 @@ achilterm.Terminal = function (id, width, height) {
     dstat.appendChild(document.createTextNode(" "));
   }
   function do_color(event) {
-    if (refused) return;
+    if (refused) {
+      return;
+    }
     opt_color.className = opt_color.className === "off" ? "on" : "off";
-    if (opt_color.className === "on") params.set("c", 1);
-    else params.delete("c");
+    if (opt_color.className === "on") {
+      params.set("c", 1);
+    } else {
+      params.delete("c");
+    }
     debug(`Color ${opt_color.className}`);
     update_soon();
   }
   function do_paste(event) {
-    if (refused) return;
+    if (refused) {
+      return;
+    }
     // Browsers only offer the clipboard to pages served over HTTPS or from localhost.
     if (!navigator.clipboard?.readText) {
       debug("Paste needs HTTPS or localhost");
@@ -55,7 +62,9 @@ achilterm.Terminal = function (id, width, height) {
       (text) => {
         if (text) {
           // Send line breaks as the Enter key does.
-          if (queue(text.replace(/\r?\n/g, "\r"))) debug("Pasted");
+          if (queue(text.replace(/\r?\n/g, "\r"))) {
+            debug("Pasted");
+          }
         }
       },
       () => {
@@ -71,12 +80,17 @@ achilterm.Terminal = function (id, width, height) {
       params.set("k", keybuf);
       // Output usually follows input shortly, so wait only 100 ms after this reply,
       // even if the screen hasn't changed yet, which doubles this.
-      if (keybuf) rmax = 50;
+      if (keybuf) {
+        rmax = 50;
+      }
       keybuf = "";
       pending = false;
       // After a lost response, ask for the whole screen again.
-      if (retrying) params.set("f", 1);
-      else params.delete("f");
+      if (retrying) {
+        params.set("f", 1);
+      } else {
+        params.delete("f");
+      }
       r.open("POST", "u", true);
       // A request that gets no answer fails, and is tried again.
       r.timeout = 15000;
@@ -91,7 +105,9 @@ achilterm.Terminal = function (id, width, height) {
           // and asking again would start another terminal each time.
           const unnamed = screen && !session && !params.get("s");
           // Keep a new session's ID even if its screen can't be used.
-          if (r.status === 200 && session) params.set("s", session);
+          if (r.status === 200 && session) {
+            params.set("s", session);
+          }
           if (screen && session) {
             if (retrying) {
               retrying = false;
@@ -104,7 +120,9 @@ achilterm.Terminal = function (id, width, height) {
               rmax = 100;
             } else {
               rmax *= 2;
-              if (rmax > 2000) rmax = 2000;
+              if (rmax > 2000) {
+                rmax = 2000;
+              }
             }
             sending = 0;
             // Anything typed or changed while waiting for this reply
@@ -146,7 +164,9 @@ achilterm.Terminal = function (id, width, height) {
   function queue(s) {
     // Whatever is typed or pasted ends the wait that follows Option-N.
     tilde = false;
-    if (retrying || refused) return false;
+    if (retrying || refused) {
+      return false;
+    }
     keybuf += s;
     update_soon();
     return true;
@@ -211,12 +231,16 @@ achilterm.Terminal = function (id, width, height) {
     return !mac && ev.getModifierState("AltGraph");
   }
   function letter(ev) {
-    if (/^[a-z]$/i.test(ev.key)) return ev.key.toLowerCase();
+    if (/^[a-z]$/i.test(ev.key)) {
+      return ev.key.toLowerCase();
+    }
     // On other layouts, such as Cyrillic, and when Option turns a letter key into
     // an accent (a "dead key"), use the key's position.
     const accent = mac && ev.altKey && ev.key === "Dead";
     const foreign = ev.key.length === 1 && ev.key.charCodeAt(0) > 127;
-    if ((accent || foreign) && /^Key[A-Z]$/.test(ev.code)) return ev.code.charAt(3).toLowerCase();
+    if ((accent || foreign) && /^Key[A-Z]$/.test(ev.code)) {
+      return ev.code.charAt(3).toLowerCase();
+    }
     return "";
   }
   // Punctuation and digits that a U.S. keyboard types.
@@ -250,13 +274,19 @@ achilterm.Terminal = function (id, width, height) {
   // if anything.
   function alt_character(ev) {
     // Many layouts need Option to type characters such as [ ] | { } @ and ~.
-    if (mac && ascii_symbol.test(ev.key)) return ev.key;
+    if (mac && ascii_symbol.test(ev.key)) {
+      return ev.key;
+    }
     let c = letter(ev);
-    if (c) return `\x1b${ev.shiftKey ? c.toUpperCase() : c}`;
+    if (c) {
+      return `\x1b${ev.shiftKey ? c.toUpperCase() : c}`;
+    }
     if (mac) {
       // Option changes what a key types, so go by the key's position.
       c = us_keys.get(ev.code);
-      if (c) return `\x1b${c[ev.shiftKey ? 1 : 0]}`;
+      if (c) {
+        return `\x1b${c[ev.shiftKey ? 1 : 0]}`;
+      }
     } else if (ascii_symbol.test(ev.key) && !ev.code.startsWith("Numpad")) {
       // The number pad is left alone: Windows enters characters with it.
       return `\x1b${ev.key}`;
@@ -271,48 +301,68 @@ achilterm.Terminal = function (id, width, height) {
   // to the browser, and characters then arrive as keypress events.
   function keydown(ev) {
     // A refused page leaves every key to the browser, so it can be reloaded.
-    if (refused) return;
+    if (refused) {
+      return;
+    }
     if (ev.metaKey) {
       tilde = false;
       return;
     }
     if (tilde && !["Shift", "Control", "Alt", "CapsLock"].includes(ev.key)) {
       // As in other Mac programs, Space after Option-N types a tilde.
-      if (ev.code === "Space" && !ev.ctrlKey) return send_key(ev, "~");
+      if (ev.code === "Space" && !ev.ctrlKey) {
+        return send_key(ev, "~");
+      }
       // Any other key means that Option-N was Alt-N, followed by that key.
       queue("\x1bn");
     }
-    if (ev.isComposing || is_altgr(ev)) return;
+    if (ev.isComposing || is_altgr(ev)) {
+      return;
+    }
     // While reconnecting, typing is ignored, so leave Ctrl-Shift-R to reload the
     // page. F5 and Ctrl-R stay blocked: pressed from habit, they would lose a
     // terminal that may yet come back.
-    if (retrying && ev.ctrlKey && ev.shiftKey && letter(ev) === "r") return;
+    if (retrying && ev.ctrlKey && ev.shiftKey && letter(ev) === "r") {
+      return;
+    }
     let k;
     if (ev.ctrlKey && ev.altKey) {
       return;
     } else if (ev.ctrlKey) {
       const c = letter(ev);
-      if (c)
+      if (c) {
         k = String.fromCharCode(c.charCodeAt(0) - 96); // Ctrl-A..Z
-      else if (control_keys.has(ev.key)) k = String.fromCharCode(control_keys.get(ev.key));
+      } else if (control_keys.has(ev.key)) {
+        k = String.fromCharCode(control_keys.get(ev.key));
+      }
     } else if (ev.altKey) {
       if (mac && ev.key === "Dead" && ev.code === "KeyN" && !ev.shiftKey) {
         // The browser doesn't say what this key types, so wait for the next.
         tilde = true;
         ev.preventDefault();
-      } else if (ev.key === "Backspace")
+      } else if (ev.key === "Backspace") {
         k = "\x1b\x7f"; // deletes a word in shells such as bash and zsh
-      else if (editing_keys.includes(ev.key)) k = special_keys.get(ev.key);
-      else k = alt_character(ev);
+      } else if (editing_keys.includes(ev.key)) {
+        k = special_keys.get(ev.key);
+      } else {
+        k = alt_character(ev);
+      }
     } else if (special_keys.has(ev.key)) {
       k = special_keys.get(ev.key);
     }
-    if (k !== undefined) send_key(ev, k);
+    if (k !== undefined) {
+      send_key(ev, k);
+    }
   }
   function keypress(ev) {
-    if (refused || ev.metaKey || ((ev.ctrlKey || ev.altKey) && !is_altgr(ev))) return;
-    if (ev.key === "Enter") send_key(ev, "\r");
-    else if (ev.charCode) send_key(ev, String.fromCodePoint(ev.charCode));
+    if (refused || ev.metaKey || ((ev.ctrlKey || ev.altKey) && !is_altgr(ev))) {
+      return;
+    }
+    if (ev.key === "Enter") {
+      send_key(ev, "\r");
+    } else if (ev.charCode) {
+      send_key(ev, String.fromCodePoint(ev.charCode));
+    }
   }
   // A key pressed after leaving the window isn't what follows Option-N.
   function forget_tilde() {
