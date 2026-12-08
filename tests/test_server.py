@@ -149,8 +149,17 @@ def test_embedding():
         ):
             response = webob.Request.blank(path).get_response(app)
             assert response.status_code == expected, (path, response.status)
+        # The page's names get it filled in, not the template or a download.
+        for path in ("/", "/index", "/achilterm.html"):
+            response = webob.Request.blank(path).get_response(app)
+            assert response.content_type == "text/html", (path, response.content_type)
+            assert "%(width)" not in response.text, path
+        # An embedding server may leave out an empty path.
+        request = webob.Request.blank("/")
+        del request.environ["PATH_INFO"]
+        assert request.get_response(app).status_code == 200
 
-    for timeout in ("300", None, 0, -1, float("nan")):
+    for timeout in ("300", None, 0, -1, float("nan"), decimal.Decimal("NaN")):
         with unittest.TestCase().assertRaisesRegex(ValueError, "timeout must be"):
             AchilTerm(timeout=timeout)
     for timeout in (300, 0.5, fractions.Fraction(1, 2), decimal.Decimal(300)):

@@ -31,7 +31,6 @@ import contextlib
 import decimal
 import fcntl
 import functools
-import glob
 import gzip
 import html
 import io
@@ -864,7 +863,8 @@ class Multiplex:
     def __init__(self, cmd=None, timeout=DEFAULT_TIMEOUT):
         # Checked now, as a wrong type would later stop all terminal output.
         number = isinstance(timeout, (numbers.Real, decimal.Decimal))
-        if not number or not timeout > 0:
+        # A NaN isn't equal to itself, and comparing a Decimal one fails.
+        if not number or timeout != timeout or not timeout > 0:  # noqa: PLR0124
             raise ValueError("timeout must be a positive number of seconds")
         self.cmd = cmd
         self.timeout = timeout
@@ -1254,13 +1254,17 @@ class AchilTerm:
         width = whole_number(width, "width", WIDTHS)
         height = whole_number(height, "height", HEIGHTS)
         directory = os.path.dirname(__file__)
+
+        def read(path):
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+
+        # The files served by name, and the page, which any other name gets.
         self.files = {}
-        for i in ["css", "html", "js", "txt"]:
-            for j in glob.glob(f"*.{i}", root_dir=directory):
-                with open(os.path.join(directory, j)) as f:
-                    self.files[j] = f.read()
-        with open(index_file or os.path.join(directory, "achilterm.html")) as f:
-            self.files["index"] = f.read() % {"width": width, "height": height}
+        for name in ("achilterm.css", "achilterm.js", "robots.txt"):
+            self.files[name] = read(os.path.join(directory, name))
+        page = read(index_file or os.path.join(directory, "achilterm.html"))
+        self.page = page % {"width": width, "height": height}
         self.mime = mimetypes.types_map.copy()
         self.mime[".html"] = "text/html; charset=UTF-8"
         # Older Pythons map .js to a type that WebOb won't write text to.
@@ -1299,7 +1303,8 @@ class AchilTerm:
 
     def __call__(self, environ, start_response):
         req = webob.Request(environ)
-        to_terminal = req.environ["PATH_INFO"].endswith("/u")
+        path = req.environ.get("PATH_INFO", "")
+        to_terminal = path.endswith("/u")
         refused = self.refusal(req, to_terminal)
         if refused:
             return refused(environ, start_response)
@@ -1337,7 +1342,7 @@ class AchilTerm:
             # it could trick someone into typing into it.
             res.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
             res.headers["X-Frame-Options"] = "SAMEORIGIN"
-            n = os.path.basename(req.environ["PATH_INFO"])
+            n = os.path.basename(path)
             if n in self.files:
                 res.content_type = self.mime.get(
                     os.path.splitext(n)[1].lower(), "application/octet-stream"
@@ -1349,7 +1354,7 @@ class AchilTerm:
                 return refused(environ, start_response)
             else:
                 res.content_type = "text/html; charset=UTF-8"
-                res.write(self.files["index"])
+                res.write(self.page)
         return res(environ, start_response)
 
 
