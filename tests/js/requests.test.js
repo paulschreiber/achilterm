@@ -1,0 +1,134 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+
+const { loadPage } = require("./page");
+
+const SCREEN = "<pre>hello</pre>";
+const UNCHANGED = "<idem></idem>";
+
+test("the first request asks for a new terminal", () => {
+  const page = loadPage();
+  assert.deepEqual(page.delays, [100]);
+  const request = page.next();
+  assert.equal(request.method, "POST");
+  assert.equal(request.url, "u");
+  assert.equal(request.headers["X-Achilterm"], "1");
+  assert.equal(request.timeout, 15000);
+  assert.deepEqual(request.fields, { s: "", w: "80", h: "25", c: "1", k: "" });
+  assert.equal(page.light.className, "on");
+});
+
+test("a screen is shown, and its session used from then on", async () => {
+  const page = loadPage();
+  await page.next().reply(200, { session: "abc", body: SCREEN });
+  assert.equal(page.screen, SCREEN);
+  assert.ok(page.container.classes.has("shown"));
+  assert.equal(page.light.className, "off");
+  assert.deepEqual(page.delays, [100]);
+  assert.equal(page.next().fields.s, "abc");
+});
+
+test("an unchanged screen is asked for less and less often", async () => {
+  const page = await loadPage().start();
+  const delays = [];
+  for (let i = 0; i < 6; i++) {
+    await page.next().reply(200, { session: "abc", body: UNCHANGED });
+    delays.push(...page.delays);
+  }
+  assert.deepEqual(delays, [200, 400, 800, 1600, 2000, 2000]);
+  assert.equal(page.screen, "<pre>$ </pre>");
+});
+
+test("typing is sent at once", async () => {
+  const page = await loadPage().start();
+  page.type("ls");
+  assert.deepEqual(page.delays, [1]);
+  const request = page.next();
+  assert.equal(request.fields.k, "ls");
+  await request.reply(200, { session: "abc", body: UNCHANGED });
+  assert.deepEqual(page.delays, [100]);
+});
+
+test("typing during a request is sent after its reply", async () => {
+  const page = await loadPage().start();
+  const first = page.next();
+  page.type("a");
+  assert.deepEqual(page.delays, []);
+  await first.reply(200, { session: "abc", body: UNCHANGED });
+  assert.deepEqual(page.delays, [1]);
+  assert.equal(page.next().fields.k, "a");
+});
+
+for (const status of [0, 200, 408, 429, 500, 503]) {
+  test(`status ${status} without a usable screen is retried`, async () => {
+    const page = await loadPage().start();
+    page.type("rm");
+    await page.next().reply(status);
+    assert.match(page.message, new RegExp(`^Connection lost, retrying.*Status:${status}$`));
+    assert.deepEqual(page.delays, [2000]);
+    // Typing is ignored until the connection is back.
+    page.type("x");
+    const retry = page.next();
+    assert.equal(retry.fields.k, "");
+    assert.equal(retry.fields.f, "1");
+    await retry.reply(200, { session: "abc", body: SCREEN });
+    assert.match(page.message, /^Reconnected/);
+    assert.equal(page.next().fields.f, undefined);
+  });
+}
+
+test("a failed first request is retried less often", async () => {
+  const page = loadPage();
+  await page.next().fail();
+  assert.deepEqual(page.delays, [10000]);
+});
+
+test("a session ID is kept even if its screen can't be used", async () => {
+  const page = loadPage();
+  await page.next().reply(200, { session: "abc" });
+  assert.equal(page.next().fields.s, "abc");
+});
+
+for (const [name, status, reply, message] of [
+  ["an ended session", 410, { body: "The session has ended." }, "The session has ended."],
+  ["a refusal with no text", 403, {}, "Connection error status:403"],
+  [
+    "a screen with no session ID",
+    200,
+    { body: SCREEN },
+    "The reply had no session ID. Check that no proxy removes it.",
+  ],
+]) {
+  test(`${name} stops the page`, async () => {
+    const page = loadPage();
+    await page.next().reply(status, reply);
+    assert.equal(page.message, message);
+    assert.deepEqual(page.delays, []);
+    // Keys are left to the browser, so the page can be reloaded.
+    assert.equal(page.keydown({ key: "Tab" }).prevented, false);
+    assert.equal(page.leave(), false);
+  });
+}
+
+test("leaving a page with a running terminal asks first", async () => {
+  const page = loadPage();
+  assert.equal(page.leave(), false);
+  await page.start();
+  assert.equal(page.leave(), true);
+});
+
+test("the Colors option changes what is asked for", async () => {
+  const page = await loadPage().start();
+  page.colors.listeners.click({});
+  assert.equal(page.message, "Color off");
+  assert.equal(page.next().fields.c, undefined);
+});
+
+test("pasted line breaks are sent as Enter", async () => {
+  const clipboard = { readText: () => Promise.resolve("a\r\nb\n") };
+  const page = await loadPage({ clipboard }).start();
+  page.paste.listeners.click({});
+  await new Promise(setImmediate);
+  assert.equal(page.message, "Pasted");
+  assert.equal(page.next().fields.k, "a\rb\r");
+});

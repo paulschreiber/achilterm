@@ -65,16 +65,27 @@ jobs:
           cd /tmp && /tmp/venv/bin/python "$GITHUB_WORKSPACE/tests/smoke_test.py"
           /tmp/venv/bin/python -m pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests"
 
+  js-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Run the JavaScript tests
+        run: node --test "tests/js/*.test.js"
+
   # The check that main requires. A skipped job would count as passing, so this
   # one always runs, and fails unless every test passed.
   test:
-    needs: run-tests
+    needs: [run-tests, js-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Check the test results
         env:
-          RESULT: ${{ needs.run-tests.result }}
+          PYTHON: ${{ needs.run-tests.result }}
+          JAVASCRIPT: ${{ needs.js-tests.result }}
         run: |
-          echo "tests: $RESULT"
-          test "$RESULT" = success
+          echo "Python: $PYTHON, JavaScript: $JAVASCRIPT"
+          test "$PYTHON" = success && test "$JAVASCRIPT" = success
