@@ -4,7 +4,8 @@ const assert = require("node:assert/strict");
 const { loadPage } = require("./page");
 
 const SCREEN = "<pre>hello</pre>";
-const UNCHANGED = "<idem></idem>";
+// as the server sends it
+const UNCHANGED = '<?xml version="1.0"?><idem></idem>';
 
 test("the first request asks for a new terminal", () => {
   const page = loadPage();
@@ -22,7 +23,7 @@ test("a screen is shown, and its session used from then on", async () => {
   const page = loadPage();
   await page.next().reply(200, { session: "abc", body: SCREEN });
   assert.equal(page.screen, SCREEN);
-  assert.ok(page.container.classes.has("shown"));
+  assert.ok(page.container.classList.has("shown"));
   assert.equal(page.light.className, "off");
   assert.deepEqual(page.delays, [100]);
   assert.equal(page.next().fields.s, "abc");
@@ -62,8 +63,10 @@ test("typing during a request is sent after its reply", async () => {
 for (const status of [0, 200, 408, 429, 500, 503]) {
   test(`status ${status} without a usable screen is retried`, async () => {
     const page = await loadPage().start();
+    const request = page.next();
+    // Not yet sent when the request fails, so it must be dropped.
     page.type("rm");
-    await page.next().reply(status);
+    await request.reply(status);
     assert.match(page.message, new RegExp(`^Connection lost, retrying.*Status:${status}$`));
     assert.deepEqual(page.delays, [2000]);
     // Typing is ignored until the connection is back.

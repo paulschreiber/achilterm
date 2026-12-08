@@ -55,7 +55,7 @@ To run the tests:
 
     $ uv run pytest
 
-The terminal page's JavaScript has its own tests, which need Node:
+The terminal page's JavaScript has its own tests, which need Node 22 or newer:
 
     $ node --test "tests/js/*.test.js"
 
