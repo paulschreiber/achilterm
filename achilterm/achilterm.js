@@ -49,12 +49,26 @@ achilterm.Terminal = function (id, width, height) {
     dstat.append(opt, " ");
   }
 
+  // A button pressed from the keyboard, or a screen reader, keeps the focus, and
+  // would take every Space and Enter typed next. Pressing one also ends the wait
+  // that follows Option-N.
+  function release(button) {
+    button.blur();
+    forget_tilde();
+  }
+
+  // Whether to ask for colors, shown by the Colors button.
+  function set_color(on) {
+    opt_color.className = on ? "on" : "off";
+    opt_color.ariaPressed = String(on);
+  }
+
   function do_color(event) {
+    release(opt_color);
     if (refused) {
       return;
     }
-    opt_color.className = opt_color.className === "off" ? "on" : "off";
-    opt_color.ariaPressed = String(opt_color.className === "on");
+    set_color(opt_color.className === "off");
     if (opt_color.className === "on") {
       params.set("c", 1);
     } else {
@@ -65,6 +79,7 @@ achilterm.Terminal = function (id, width, height) {
   }
 
   function do_paste(event) {
+    release(opt_paste);
     if (refused) {
       return;
     }
@@ -451,8 +466,7 @@ achilterm.Terminal = function (id, width, height) {
     sled.className = "off";
     dstat.append(sled, " ");
     opt_add(opt_color, "Colors");
-    opt_color.className = "on";
-    opt_color.ariaPressed = "true";
+    set_color(true);
     opt_add(opt_paste, "Paste");
     dstat.append(sdebug);
     dstat.className = "stat";
