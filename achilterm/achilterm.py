@@ -264,7 +264,11 @@ class Terminal:
                 (
                     r"\[(\??)([0-9;]*)([@ABCDEFGHJKLMPXacdefghlmnqrstu`])",
                     self.csi_dispatch,
-                )
+                ),
+                # the Linux console's function keys, with a character after "[["
+                (r"\[\[.", self.esc_ignore),
+                # Any other, which ends at the first character from "@" on.
+                (r"\[(?!\[)[0-?]*[ -/]*[^\x00-?\x7f]", self.esc_ignore),
             ],
             "]": [
                 # a title or other such string, which is ignored
@@ -282,6 +286,8 @@ class Terminal:
             (r"[()].", self.esc_ignore),
             # other strings that are ignored
             (r"[P_^]", self.esc_string),
+            # Any other, which ends at the first character from "0" on.
+            (r"[ -/]*[^\x00-/\x7f]", self.esc_ignore),
         ]
         for patterns in (*self.esc_re.values(), self.other_re):
             patterns[:] = [(re.compile("\x1b" + k), v) for k, v in patterns]
