@@ -11,21 +11,24 @@ function element() {
     className: "",
     textContent: "",
     innerHTML: "",
-    children: [],
     listeners: {},
-    classes: new Set(),
-    get classList() {
-      return { add: (name) => this.classes.add(name) };
-    },
-    append(...nodes) {
-      this.children.push(...nodes);
-    },
-    appendChild(node) {
-      this.children.push(node);
-    },
+    classList: new Set(),
+    append() {},
     addEventListener(type, listener) {
       this.listeners[type] = listener;
     },
+  };
+}
+
+// An event that records whether the page cancelled it.
+function event(properties) {
+  return {
+    prevented: false,
+    preventDefault() {
+      this.prevented = true;
+    },
+    stopPropagation() {},
+    ...properties,
   };
 }
 
@@ -58,9 +61,10 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
           this.readyState = 4;
           this.status = status;
           this.responseText = body;
-          const root = /^<(\w+)/.exec(body);
+          const root = /^(?:<\?xml[^>]*\?>)?<(\w+)/.exec(body);
           this.responseXML = root && { documentElement: { tagName: root[1] } };
-          this.getResponseHeader = () => session;
+          this.getResponseHeader = (name) =>
+            name.toLowerCase() === "x-achilterm-session" ? session : null;
           this.onreadystatechange();
         },
         // The connection fails, or no answer arrives in time.
@@ -72,13 +76,11 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
 
   const document = {
     getElementById: () => container,
-    createElement: (tag) => {
-      const created_element = element();
-      created_element.tag = tag;
-      created.push(created_element);
-      return created_element;
+    createElement: () => {
+      const node = element();
+      created.push(node);
+      return node;
     },
-    createTextNode: (text) => text,
   };
   const window = {
     setTimeout: (run, delay) => {
@@ -106,7 +108,7 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
   const [, light, colors, paste, message] = created;
 
   function key(type, properties) {
-    const event = {
+    const pressed = event({
       key: "",
       code: "",
       charCode: 0,
@@ -114,21 +116,15 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
       altKey: false,
       shiftKey: false,
       metaKey: false,
-      prevented: false,
       getModifierState: () => false,
-      preventDefault() {
-        this.prevented = true;
-      },
-      stopPropagation() {},
       ...properties,
-    };
-    document[type](event);
-    return event;
+    });
+    document[type](pressed);
+    return pressed;
   }
 
   const page = {
     container,
-    requests,
     light,
     colors,
     paste,
@@ -159,14 +155,9 @@ function loadPage({ platform = "Linux x86_64", clipboard } = {}) {
       }
     },
     leave() {
-      const event = {
-        prevented: false,
-        preventDefault() {
-          this.prevented = true;
-        },
-      };
-      listeners.beforeunload(event);
-      return event.prevented;
+      const leaving = event();
+      listeners.beforeunload(leaving);
+      return leaving.prevented;
     },
     // A page whose terminal has started.
     async start() {
