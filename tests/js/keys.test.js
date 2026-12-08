@@ -40,7 +40,7 @@ test("Space after Option-N types a tilde", async () => {
 test("a click ends the wait that follows Option-N", async () => {
   const page = await loadPage({ platform: "MacIntel" }).start();
   page.keydown({ key: "Dead", code: "KeyN", altKey: true });
-  page.colors.listeners.click();
+  page.click();
   page.keydown({ key: "a", code: "KeyA" });
   page.type("a");
   assert.equal(page.next().fields.k, "a");

@@ -172,6 +172,9 @@ function loadPage({
         key("onkeypress", { key: character, charCode: character.codePointAt(0) });
       }
     },
+    click() {
+      listeners.mousedown(event());
+    },
     leave() {
       const leaving = event();
       listeners.beforeunload(leaving);
