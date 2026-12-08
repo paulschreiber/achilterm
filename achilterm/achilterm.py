@@ -621,8 +621,8 @@ class Terminal:
             elif self.in_string:
                 self.in_string = i != "\x07"
             elif i < " " or i == "\x7f":
-                # As on the console, these act even in the middle of a sequence,
-                # which then carries on.
+                # Control characters act even in the middle of a sequence, which
+                # then carries on, as the console does for the usual ones.
                 if i in self.esc_seq:
                     self.esc_seq[i](i)
             elif self.buf:
