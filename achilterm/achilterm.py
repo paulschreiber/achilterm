@@ -272,9 +272,9 @@ class Terminal:
         }
         self.other_re = [
             # choosing a character set
-            (r"[()][^ -/]", self.esc_ignore),
+            (r"[()][^ -/\n]", self.esc_ignore),
             # other strings that are ignored
-            (r"[P_^Xk]", self.esc_string),
+            (r"[P_^]", self.esc_string),
             # Any other, which ends at the first character from "0" on.
             (r"[ -/]*[^\x00-/\x7f]", self.esc_ignore),
         ]
