@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from xml.etree import ElementTree
 
 import webob
@@ -59,7 +60,10 @@ def terminal_query(session="", keys="", **extra):
 
 
 def new_session(url):
-    return exchange(url, terminal_query())[0]["X-Achilterm-Session"]
+    """A new terminal, started as a different client each time, so that tests
+    that open several aren't held to the limits for one client."""
+    headers = {**PAGE_HEADERS, "X-Forwarded-For": uuid.uuid4().hex}
+    return exchange(url, terminal_query(), headers)[0]["X-Achilterm-Session"]
 
 
 def refusal(url, data):
@@ -129,7 +133,12 @@ def start_server(*options):
 def post(app, session="", keys="", **extra):
     """Ask an application running here for a terminal's screen."""
     query = terminal_query(session, keys, **extra)
-    request = webob.Request.blank("/u", headers=PAGE_HEADERS, POST=query)
+    headers = PAGE_HEADERS
+    if not session:
+        # A new terminal comes from a different client each time, so that tests
+        # that open several aren't held to the limits for one client.
+        headers = {**headers, "X-Forwarded-For": uuid.uuid4().hex}
+    request = webob.Request.blank("/u", headers=headers, POST=query)
     return request.get_response(app)
 
 

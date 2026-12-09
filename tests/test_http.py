@@ -102,6 +102,7 @@ def test_access():
         "--width=2",
         "--height=100",
         "--max-sessions=0",
+        "--max-sessions-per-client=0",
         "--allow-host=[nonsense",
         "--allow-host=https://terminal.example.com",
         "--allow-host=*.example.com",
@@ -206,6 +207,47 @@ def test_limits():
 
     with pytest.raises(ValueError, match="max_sessions must be"):
         AchilTerm(max_sessions=0)
+
+
+def started_by(app, client):
+    """Ask for a new terminal, as a page that a proxy passes on for this client."""
+    headers = {**PAGE_HEADERS, "X-Forwarded-For": f"203.0.113.9, {client}"}
+    request = webob.Request.blank("/u", headers=headers, POST=terminal_query())
+    return request.get_response(app)
+
+
+def test_per_client_limits():
+    """One client can't take every terminal, or start them in a flood."""
+    # The address that counts is the last one the proxy added, not one sent by
+    # the client, which comes first.
+    with running_app("sleep 30", max_sessions=5, max_per_client=2) as app:
+        for _ in range(2):
+            assert started_by(app, "198.51.100.1").status_code == 200
+        response = started_by(app, "198.51.100.1")
+        assert response.status_code == 409, response.status
+        assert "Too many terminals" in response.text, response.text
+        assert started_by(app, "198.51.100.2").status_code == 200
+
+    with (
+        running_app("sleep 30", max_per_client=5) as app,
+        mock.patch("achilterm.sessions.CLIENT_STARTS", 2),
+    ):
+        for _ in range(2):
+            response = started_by(app, "198.51.100.1")
+            with app.multi.lock:
+                app.multi.proc_close(response.headers["X-Achilterm-Session"])
+        # None is open, but two were just started.
+        assert started_by(app, "198.51.100.1").status_code == 409
+        assert started_by(app, "198.51.100.2").status_code == 200
+        # Later, the client may start more, and nothing is kept for it.
+        with mock.patch("achilterm.sessions.CLIENT_WINDOW", 0):
+            assert started_by(app, "198.51.100.1").status_code == 200
+            time.sleep(0.01)
+            app.multi.expire()
+            assert not app.multi.starts, app.multi.starts
+
+    with pytest.raises(ValueError, match="max_per_client must be"):
+        AchilTerm(max_per_client=0)
 
 
 def test_content_types():
