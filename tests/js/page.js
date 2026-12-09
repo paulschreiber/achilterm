@@ -187,6 +187,12 @@ function loadPage({
     clickOn(target) {
       listeners["document click"](event({ target }));
     },
+    // Whether the page cancelled a mouse button pressed on an element.
+    pressOn(target) {
+      const pressed = event({ target });
+      listeners["document mousedown"](pressed);
+      return pressed.prevented;
+    },
     leave() {
       const leaving = event();
       listeners.beforeunload(leaving);
