@@ -315,7 +315,10 @@ class Multiplex:
 
     def proc_close(self, key, reason=None, keep_screen=False, log=True):
         """End a session. Its page is told the reason, if one is given, after
-        receiving the last screen, if that's to be kept."""
+        receiving the last screen, if that's to be kept. A command that ended by
+        itself, which is what keeping the screen is for, isn't signalled until
+        reap() has taken its exit status, or a moment has passed. The log says
+        how it ended, unless this isn't a terminal that anyone was given."""
         proc = self.proc.pop(key, None)
         if proc:
             proc.output.set()  # there's no more to wait for
@@ -374,9 +377,12 @@ class Multiplex:
                 collected = True  # earlier, or by something else
             if pid in self.ended and (collected or now >= self.ended[pid][2]):
                 address, seconds, _ = self.ended.pop(pid)
-                # Not a status that is a signal's, which doesn't say how it ended.
+                # A signal's number isn't a status, and says that it was killed.
                 exited = status if status is not None and status >= 0 else None
-                self.finished.append((address, seconds, exited, None))
+                reason = None
+                if status is not None and status < 0:
+                    reason = f"because its command was killed by signal {-status}"
+                self.finished.append((address, seconds, exited, reason))
                 if collected:
                     # what it started and left running
                     with contextlib.suppress(OSError):
@@ -584,7 +590,7 @@ class Multiplex:
         # Requests may still be ending sessions while the server stops.
         with self.lock:
             for key in list(self.proc):
-                self.proc_close(key)
+                self.proc_close(key, "because the server stopped")
             os.close(self.wake_read)
             os.close(self.wake_write)
             self.wake_write = None  # the number may be used again

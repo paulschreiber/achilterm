@@ -264,17 +264,19 @@ and a jail that reads the journal of the service that runs Achilterm:
     findtime = 10m
 
 Each terminal allows a few password attempts, so 3 failed terminals are about 9
-guesses. This catches those who leave ``ssh`` to give up, not someone who closes
-the page after each guess, which is limited only by the starts a minute above
-(a rule for ``Terminal for <HOST> was closed after`` with a larger ``maxretry``
-counts those too, but also people who close a page that they are done with, and
-every terminal when the server stops). The
-status is also 255 when ssh can't reach the server or the connection is lost, and
-when someone who logged in ends their session with ``exit 255``, which blocks only
-themselves. With ``--command``, the status is the command's own. As the address comes
-from ``X-Forwarded-For`` (see below), anyone on the machine can name another
-address in a request to the port and have it blocked: keep addresses that must
-not be blocked in fail2ban's ``ignoreip``.
+guesses. This catches only those who leave ``ssh`` to give up. Someone who closes
+the page after each guess is never blocked, and is limited only by the 6
+terminals a minute above. A rule for ``Terminal for <HOST> was closed after``,
+with a larger ``maxretry``, counts those too, but also people who close a page
+that they are done with, and every terminal when the server stops, or whose
+command was killed.
+
+The status is also 255 when ssh can't reach the server or the connection is lost,
+and when someone who logged in ends their session with ``exit 255``, which blocks
+only themselves. With ``--command``, the status is the command's own. As the
+address comes from ``X-Forwarded-For`` (see below), anyone on the machine can name
+another address in a request to the port and have it blocked: keep addresses that
+must not be blocked in fail2ban's ``ignoreip``.
 
 For the same reason, OpenSSH 9.8 and later counts every failed web login against
 ``localhost``, and refuses further logins from it for some minutes after a few.
