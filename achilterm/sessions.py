@@ -1,5 +1,6 @@
 """Terminal sessions: a command running in a terminal, for each page."""
 
+import collections
 import contextlib
 import dataclasses
 import fcntl
@@ -132,8 +133,9 @@ class Multiplex:
         self.last_screens = {}
         # when to kill each closed session's process group, until nothing is left
         self.ending = {}
-        # who started each closed session's process, and when, until it is logged
-        self.ended = {}
+        # how each closed session ended, for the log: who started it, and how long
+        # it lasted, and the command's exit status if it ended by itself
+        self.finished = collections.deque()
         self.lock = threading.RLock()
         # writing to this pipe ends the output thread's wait early
         self.wake_read, self.wake_write = os.pipe()
@@ -328,13 +330,16 @@ class Multiplex:
                     del screens[next(sent, next(iter(screens)))]
             with contextlib.suppress(OSError):
                 os.close(proc.fd)
+            # Before ending it, so that the status isn't what ending it causes.
+            status = self.exit_status(proc.pid) if keep_screen else None
+            seconds = int(time.monotonic() - proc.started)
+            self.finished.append((proc.address, seconds, status))
             with contextlib.suppress(OSError):
                 try:
                     os.killpg(proc.pid, signal.SIGTERM)
                 except ProcessLookupError:  # it doesn't lead its group yet
                     os.kill(proc.pid, signal.SIGTERM)
             self.ending[proc.pid] = time.monotonic() + KILL_DELAY
-            self.ended[proc.pid] = (proc.address, proc.started)
 
     def remember_reason(self, key, reason):
         self.close_reasons[key] = reason
@@ -347,12 +352,9 @@ class Multiplex:
         now = time.monotonic()
         for pid, deadline in list(self.ending.items()):
             try:
-                reaped, status = os.waitpid(pid, os.WNOHANG)
-                collected = reaped != 0
+                collected = os.waitpid(pid, os.WNOHANG)[0] != 0
             except ChildProcessError:
-                collected, status = True, None  # earlier, or by something else
-            if collected:
-                self.log_end(pid, status)
+                collected = True  # earlier, or by something else
             # The command leads a process group, holding what it started. The
             # group's number isn't used again while anything is left in it.
             try:
@@ -366,21 +368,37 @@ class Multiplex:
             if now > deadline:
                 self.ending[pid] = now + KILL_DELAY
 
-    def log_end(self, pid, status):
-        """Say how a terminal's command ended, and for whom, once. The status is
-        255 for ssh when a login fails, which a program that blocks addresses
-        after failed logins can't see, as ssh reaches the server from here."""
-        address, started = self.ended.pop(pid, (None, 0))
-        if address is None or status is None:
-            return
-        code = os.waitstatus_to_exitcode(status)  # minus the signal, if killed
-        seconds = int(time.monotonic() - started)
-        logger.info(
-            "Terminal for %s ended with status %d after %d s",
-            address or "-",
-            code,
-            seconds,
-        )
+    def exit_status(self, pid):
+        """The exit status of a command that has ended or is ending, or None if
+        it was killed, or is still running after a moment, or was collected."""
+        for attempt in range(50):
+            try:
+                reaped, status = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                return None
+            if reaped:
+                code = os.waitstatus_to_exitcode(status)
+                return code if code >= 0 else None
+            time.sleep(0.001)  # it closed its terminal, which it does as it ends
+        return None
+
+    def log_finished(self):
+        """Say how closed terminals ended, and for whom. The status is only for
+        commands that ended by themselves, not those that this server closed,
+        which ssh ends with 255 once logged in as well as when a login fails.
+        Not done while holding the lock, which a log that is stuck would hold."""
+        while self.finished:
+            address, seconds, status = self.finished.popleft()
+            address = address or "-"
+            if status is None:
+                logger.info("Terminal for %s was closed after %d s", address, seconds)
+            else:
+                logger.info(
+                    "Terminal for %s ended with status %d after %d s",
+                    address,
+                    status,
+                    seconds,
+                )
 
     def idle_limit(self, proc):
         """How long to wait for a session's page to ask for its screen again."""
@@ -520,6 +538,7 @@ class Multiplex:
         while self.alive:
             self.expire()
             self.reap()
+            self.log_finished()
             # Unlike select(), poll() works with any number of descriptors.
             try:
                 with selectors.PollSelector() as selector:
@@ -556,3 +575,4 @@ class Multiplex:
         while self.ending and time.monotonic() < give_up:
             time.sleep(0.05)
             self.reap()
+        self.log_finished()

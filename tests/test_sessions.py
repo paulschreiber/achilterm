@@ -6,6 +6,7 @@ from unittest import mock
 
 from achilterm.sessions import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
 from helpers import (
+    app_expect,
     app_screen,
     is_running,
     new_app_session,
@@ -260,35 +261,40 @@ def test_ended_session_is_not_reused(server):
 def test_end_is_logged(caplog):
     caplog.set_level(logging.INFO, logger="achilterm.sessions")
 
-    def ends():
+    def lines():
         return [
             record.getMessage()
             for record in caplog.records
-            if record.name == "achilterm.sessions" and "ended" in record.getMessage()
+            if record.name == "achilterm.sessions"
+            and record.getMessage().startswith("Terminal for ")
         ]
 
     with running_app("exit 255") as app:
         # For the address itself that the proxy reports, not its /64 network.
         forwarded = {"X-Forwarded-For": "198.51.100.1, 2001:db8:1:2:3:4:5:6"}
         assert post(app, headers=forwarded).status_code == 200
-        assert wait_until(ends), "nothing was logged"
+        assert wait_until(lines), "nothing was logged"
         assert re.fullmatch(
             r"Terminal for 2001:db8:1:2:3:4:5:6 ended with status 255 after \d+ s",
-            ends()[0],
+            lines()[0],
         )
         # Without a proxy, nobody is named.
         caplog.clear()
         assert post(app).status_code == 200
-        assert wait_until(ends), "nothing was logged"
+        assert wait_until(lines), "nothing was logged"
         assert re.fullmatch(
-            r"Terminal for - ended with status 255 after \d+ s", ends()[0]
+            r"Terminal for - ended with status 255 after \d+ s", lines()[0]
         )
 
-    # A terminal that its page closes is logged with the signal that ended it.
+    # A terminal that its page closes has no status, though ssh, which is ended by
+    # a signal with 255 once logged in, is no different from a failed login then.
     caplog.clear()
-    with running_app("sleep 60") as app:
+    with running_app("trap 'exit 255' TERM HUP; echo ready; sleep 60 & wait") as app:
         session = new_app_session(app)
+        app_expect(app, session, "", "ready")
         post(app, session, x="1")
-        assert wait_until(ends), "nothing was logged"
-        assert " ended with status -15 " in ends()[0]
-        assert len(ends()) == 1
+        assert wait_until(lines), "nothing was logged"
+        assert re.fullmatch(r"Terminal for - was closed after \d+ s", lines()[0])
+        # Not logged again when it has been collected.
+        assert wait_until(lambda: not app.multi.ending)
+        assert len(lines()) == 1
