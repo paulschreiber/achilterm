@@ -240,6 +240,10 @@ The first release of ``achilterm-ng``.
 -  Code that creates ``AchilTerm`` can no longer pass ``lite``, and must pass
    ``width`` and ``height`` by name
 
+-  Code that embeds ``AchilTerm`` should start terminals from a thread that
+   signal handlers don't interrupt, and gets ``TypeError``, not ``ValueError``,
+   for a ``timeout`` that isn't a number
+
 **Security**
 
 -  Fix a flaw that could connect a tab whose shell had ended to another user's
