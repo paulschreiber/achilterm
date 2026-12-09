@@ -27,6 +27,7 @@ import errno
 import gzip
 import io
 import ipaddress
+import logging
 import os
 import re
 import signal
@@ -469,11 +470,13 @@ class AchilTerm:
         if not session:
             # A page that names no session is new, and gets a terminal.
             try:
-                client = forwarded_client(req.headers.get("X-Forwarded-For", ""))
+                forwarded = req.headers.get("X-Forwarded-For", "")
+                client = forwarded_client(forwarded)
                 session = self.multi.create(
                     *requested_size(fields),
                     group=forwarded_group(client),
                     client=client,
+                    address=forwarded_address(forwarded),
                 )
             except TooManySessions as error:
                 # The page shows this, and doesn't keep asking.
@@ -748,6 +751,14 @@ def main():
     )
     args = parser.parse_args()
     handler_class = RequestHandler if args.log else NoLogWSGIRequestHandler
+    # What isn't requests, as how a terminal's command ended, goes to stderr the
+    # way that requests are logged, with the date inside brackets. There's one line
+    # for each terminal, so it isn't left out with the requests, which make many.
+    logging.basicConfig(
+        level=logging.INFO,
+        format="[%(asctime)s] %(message)s",
+        datefmt="%d/%b/%Y %H:%M:%S",
+    )
     # Close the terminals when stopped, as by Ctrl-C, kill or closing the terminal
     # running the server, unless a signal is meant to be ignored, as hangups are
     # under nohup. Block these signals before starting any threads, which inherit

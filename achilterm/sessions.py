@@ -98,6 +98,9 @@ class Session:
     # who started it, if a proxy said: an address, and the larger group it is in
     client: str = ""
     group: str = ""
+    # the address itself that a proxy reported, for the log
+    address: str = ""
+    started: float = dataclasses.field(default_factory=time.monotonic)
     # held while the terminal is written to or drawn, which can take long for
     # output made to be hard to handle, and mustn't hold up other sessions
     term_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
@@ -129,6 +132,8 @@ class Multiplex:
         self.last_screens = {}
         # when to kill each closed session's process group, until nothing is left
         self.ending = {}
+        # who started each closed session's process, and when, until it is logged
+        self.ended = {}
         self.lock = threading.RLock()
         # writing to this pipe ends the output thread's wait early
         self.wake_read, self.wake_write = os.pipe()
@@ -158,7 +163,9 @@ class Multiplex:
                 raise TooManySessions("You have too many terminals open. " + EXIT_ONE)
 
     @synchronized
-    def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT, client="", group=""):
+    def create(
+        self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT, client="", group="", address=""
+    ):
         """Start a terminal and return its session ID, or None while stopping."""
         group = group or client
         if not self.alive:
@@ -179,7 +186,9 @@ class Multiplex:
                 if pid == 0:
                     self.exec_command(w, h)  # never returns
                 # Record the session first, so that its process gets cleaned up.
-                self.proc[key] = Session(fd, pid, term, client=client, group=group)
+                self.proc[key] = Session(
+                    fd, pid, term, client=client, group=group, address=address
+                )
                 for who in {client, group} - {""}:
                     self.starts.setdefault(who, []).append(time.monotonic())
                 fcntl.fcntl(fd, fcntl.F_SETFL, os.O_NONBLOCK)
@@ -325,6 +334,7 @@ class Multiplex:
                 except ProcessLookupError:  # it doesn't lead its group yet
                     os.kill(proc.pid, signal.SIGTERM)
             self.ending[proc.pid] = time.monotonic() + KILL_DELAY
+            self.ended[proc.pid] = (proc.address, proc.started)
 
     def remember_reason(self, key, reason):
         self.close_reasons[key] = reason
@@ -337,9 +347,12 @@ class Multiplex:
         now = time.monotonic()
         for pid, deadline in list(self.ending.items()):
             try:
-                collected = os.waitpid(pid, os.WNOHANG)[0] != 0
+                reaped, status = os.waitpid(pid, os.WNOHANG)
+                collected = reaped != 0
             except ChildProcessError:
-                collected = True  # earlier, or by something else
+                collected, status = True, None  # earlier, or by something else
+            if collected:
+                self.log_end(pid, status)
             # The command leads a process group, holding what it started. The
             # group's number isn't used again while anything is left in it.
             try:
@@ -352,6 +365,22 @@ class Multiplex:
                 pass  # what's left runs as another user
             if now > deadline:
                 self.ending[pid] = now + KILL_DELAY
+
+    def log_end(self, pid, status):
+        """Say how a terminal's command ended, and for whom, once. The status is
+        255 for ssh when a login fails, which a program that blocks addresses
+        after failed logins can't see, as ssh reaches the server from here."""
+        address, started = self.ended.pop(pid, (None, 0))
+        if address is None or status is None:
+            return
+        code = os.waitstatus_to_exitcode(status)  # minus the signal, if killed
+        seconds = int(time.monotonic() - started)
+        logger.info(
+            "Terminal for %s ended with status %d after %d s",
+            address or "-",
+            code,
+            seconds,
+        )
 
     def idle_limit(self, proc):
         """How long to wait for a session's page to ask for its screen again."""
