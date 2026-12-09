@@ -217,15 +217,16 @@ def started_by(app, client):
 
 
 def test_logged_address():
-    """The log names the client that a proxy reports, and only an address."""
+    """The log names the client that a proxy reports, and the proxy."""
     handler = RequestHandler.__new__(RequestHandler)
     handler.client_address = ("127.0.0.1", 5)
     for forwarded, logged in (
         ("", "127.0.0.1"),
-        ("198.51.100.7", "198.51.100.7"),
-        ("203.0.113.9, 2001:db8::1", "2001:db8::1"),
-        ("198.51.100.7\x1b[2J evil", "198.51.100.72e"),
-        ("<script>", "c"),
+        ("198.51.100.7", "198.51.100.7 (via 127.0.0.1)"),
+        ("203.0.113.9, 2001:DB8::1", "2001:db8::1 (via 127.0.0.1)"),
+        ("203.0.113.9,", "127.0.0.1"),
+        ("198.51.100.7\x1b[2J evil", "127.0.0.1"),
+        ("deadbeef", "127.0.0.1"),
     ):
         handler.headers = {"X-Forwarded-For": forwarded}
         assert handler.address_string() == logged, forwarded

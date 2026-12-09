@@ -24,6 +24,7 @@ import argparse
 import contextlib
 import gzip
 import io
+import ipaddress
 import os
 import re
 import signal
@@ -110,11 +111,15 @@ def allowed_host(value):
     return name
 
 
-def client_address(req):
-    """Who is using a page, if a proxy says: the last address that it added to
-    X-Forwarded-For. Otherwise it's empty, as for someone using the server
-    directly, who is on this machine anyway."""
-    return req.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()[:64]
+def forwarded_address(headers):
+    """Who a proxy says is using a page: the last address that it added to
+    X-Forwarded-For, or empty if there isn't one, as for someone using the
+    server directly, who is on this machine anyway."""
+    last = headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()
+    try:
+        return str(ipaddress.ip_address(last))
+    except ValueError:
+        return ""
 
 
 def refuse(status, message, **headers):
@@ -295,7 +300,7 @@ class AchilTerm:
             # A page that names no session is new, and gets a terminal.
             try:
                 session = self.multi.create(
-                    *requested_size(req.POST), client=client_address(req)
+                    *requested_size(req.POST), client=forwarded_address(req.headers)
                 )
             except TooManySessions as error:
                 # The page shows this, and doesn't keep asking.
@@ -396,13 +401,12 @@ class RequestHandler(WSGIRequestHandler):
         self.wfile.write = send_in_pieces
 
     def address_string(self):
-        """Who is logged: the proxy's client, if it says, else who connected."""
+        """Who is logged: the address a proxy reports, and the one that connected
+        if that is another, since anyone on this machine can send the header."""
         # There are no headers if the request couldn't be read.
-        headers = getattr(self, "headers", None) or {}
-        forwarded = headers.get("X-Forwarded-For", "")
-        # Only what an address is made of, so that nothing can be added to a log.
-        address = re.sub(r"[^0-9A-Fa-f:.]", "", forwarded.rsplit(",", 1)[-1])
-        return address[:45] or super().address_string()
+        client = forwarded_address(getattr(self, "headers", None) or {})
+        peer = super().address_string()
+        return f"{client} (via {peer})" if client else peer
 
     def parse_request(self):
         try:
