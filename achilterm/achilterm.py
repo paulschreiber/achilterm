@@ -70,6 +70,13 @@ REQUEST_DEADLINE = 60
 # in one call lets far more queue up, and then a slow reader doesn't make room in
 # time. With these pieces, 20 kB/s is enough (tried on Linux 6.6).
 REPLY_PIECE = 65536
+# The most connections served at once. A terminal's page needs one at a time, so
+# this is far more than the terminals allowed; others are refused, not queued.
+MAX_CONNECTIONS = 128
+# The most a request's start line and headers may add up to. A request line or
+# header is also limited to 64 kB, and up to 100 headers are read, which together
+# would let each connection hold megabytes.
+MAX_HEAD = 2**16
 # Signals that stop the server.
 STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 # Names a request may use for this server. Refusing others stops a website from
@@ -161,6 +168,26 @@ def requested_size(fields):
 
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        self.free = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.free.acquire(blocking=False):
+            # Each connection has a thread, so past this, refuse before starting
+            # one. The client is told if it takes the reply at once.
+            with contextlib.suppress(OSError):
+                request.send(b"HTTP/1.0 503 Service Unavailable\r\n\r\n")
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.free.release()
 
     def server_bind(self):
         # Unlike the usual, don't look up the address's name, which can take long.
@@ -308,6 +335,8 @@ class RequestReader(io.RawIOBase):
         self.connection = connection
         self.timeout = timeout
         self.deadline = time.monotonic() + deadline
+        # how much more may arrive before the headers have been read, or None
+        self.head_room = MAX_HEAD
 
     def readable(self):
         return True
@@ -317,7 +346,14 @@ class RequestReader(io.RawIOBase):
         if left <= 0:
             raise TimeoutError("the request took too long")
         self.connection.settimeout(min(self.timeout, left))
-        return self.connection.recv_into(buffer)
+        if self.head_room is not None:
+            buffer = memoryview(buffer)[: self.head_room + 1]
+        count = self.connection.recv_into(buffer)
+        if self.head_room is not None:
+            self.head_room -= count
+            if self.head_room < 0:
+                raise ConnectionAbortedError("the request's headers were too large")
+        return count
 
 
 class RequestHandler(WSGIRequestHandler):
@@ -329,8 +365,8 @@ class RequestHandler(WSGIRequestHandler):
     def setup(self):
         super().setup()
         self.rfile.close()
-        reader = RequestReader(self.connection, self.timeout, self.deadline)
-        self.rfile = io.BufferedReader(reader)
+        self.reader = RequestReader(self.connection, self.timeout, self.deadline)
+        self.rfile = io.BufferedReader(self.reader)
 
         send = self.wfile.write
 
@@ -349,6 +385,12 @@ class RequestHandler(WSGIRequestHandler):
                 return view.nbytes
 
         self.wfile.write = send_in_pieces
+
+    def parse_request(self):
+        parsed = super().parse_request()
+        # What follows the headers is limited by the length they give.
+        self.reader.head_room = None
+        return parsed
 
     def handle(self):
         try:
