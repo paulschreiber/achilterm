@@ -66,18 +66,16 @@ achilterm.Terminal = function (id, width, height) {
     dterm.classList.toggle("mono", !on);
   }
 
-  function do_color(event) {
-    if (refused) {
-      release(opt_color);
-      return;
+  function do_color() {
+    if (!refused) {
+      set_color(opt_color.className === "off");
     }
-    set_color(opt_color.className === "off");
     // after the change, so that a screen reader hears the new state
     release(opt_color);
     notice(`Color ${opt_color.className}`);
   }
 
-  function do_paste(event) {
+  function do_paste() {
     release(opt_paste);
     if (refused) {
       return;
@@ -109,15 +107,22 @@ achilterm.Terminal = function (id, width, height) {
   address.username = "";
   address.password = "";
 
+  // Sends fields to the server, saying that they come from its own page.
+  function post(body, options) {
+    return fetch(address, {
+      method: "POST",
+      // Shows the server that this request comes from its own page.
+      headers: { "X-Achilterm": "1" },
+      body,
+      ...options,
+    });
+  }
+
   // Sends the fields, and returns what came back. The status is 0 if no whole
   // answer arrived.
   async function request() {
     try {
-      const response = await fetch(address, {
-        method: "POST",
-        // Shows the server that this request comes from its own page.
-        headers: { "X-Achilterm": "1" },
-        body: params,
+      const response = await post(params, {
         // A request that gets no answer fails, and is tried again.
         signal: AbortSignal.timeout(15000),
       });
@@ -188,10 +193,7 @@ achilterm.Terminal = function (id, width, height) {
         div.classList.add("shown");
         rmax = 100;
       } else {
-        rmax *= 2;
-        if (rmax > 2000) {
-          rmax = 2000;
-        }
+        rmax = Math.min(rmax * 2, 2000);
       }
       sending = false;
       // Anything typed or changed while waiting for this reply
@@ -288,15 +290,15 @@ achilterm.Terminal = function (id, width, height) {
   ];
   // Ctrl with these characters, in addition to Ctrl with a letter.
   const control_keys = new Map([
-    [" ", 0],
-    ["@", 0],
-    ["[", 27],
-    ["\\", 28],
-    ["]", 29],
-    ["6", 30],
-    ["^", 30],
-    ["-", 31],
-    ["_", 31],
+    [" ", "\x00"],
+    ["@", "\x00"],
+    ["[", "\x1b"],
+    ["\\", "\x1c"],
+    ["]", "\x1d"],
+    ["6", "\x1e"],
+    ["^", "\x1e"],
+    ["-", "\x1f"],
+    ["_", "\x1f"],
   ]);
 
   function is_altgr(ev) {
@@ -430,15 +432,16 @@ achilterm.Terminal = function (id, width, height) {
     if (retrying && ev.ctrlKey && ev.shiftKey && letter(ev) === "r") {
       return;
     }
-    let k;
     if (ev.ctrlKey && ev.altKey) {
       return;
-    } else if (ev.ctrlKey) {
+    }
+    let k;
+    if (ev.ctrlKey) {
       const c = letter(ev);
       if (c) {
         k = String.fromCharCode(c.charCodeAt(0) - 96); // Ctrl-A..Z
-      } else if (control_keys.has(ev.key)) {
-        k = String.fromCharCode(control_keys.get(ev.key));
+      } else {
+        k = control_keys.get(ev.key);
       }
     } else if (ev.altKey) {
       if (mac && ev.key === "Dead" && ev.code === "KeyN" && !ev.shiftKey) {
@@ -515,12 +518,7 @@ achilterm.Terminal = function (id, width, height) {
       return;
     }
     // keepalive lets the request finish after the page has.
-    fetch(address, {
-      method: "POST",
-      headers: { "X-Achilterm": "1" },
-      body: new URLSearchParams({ s: session, x: 1 }),
-      keepalive: true,
-    }).catch(() => {});
+    post(new URLSearchParams({ s: session, x: 1 }), { keepalive: true }).catch(() => {});
   }
 
   function init() {
