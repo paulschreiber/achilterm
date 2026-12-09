@@ -134,8 +134,8 @@ system, which the default command, ``ssh``, doesn't need more than. If you use
 ``-c`` with a command that needs more, or run as root with ``/bin/login``, relax
 ``ProtectSystem``, ``ProtectHome``, ``CapabilityBoundingSet``, ``PrivateDevices``
 or the ``SystemCallFilter`` lines in the unit. It was tried with a login through
-``ssh`` (as ``systemd-run --user`` does, which can't apply ``IPAddressDeny``, so
-the commented-out lines for it are untried).
+``ssh`` in a system unit. The commented-out ``IPAddressDeny`` lines are untried,
+because the kernel it was tried on didn't enforce them.
 
 The unit expects ``/usr/local/bin/achilterm``. If yours is elsewhere, change
 ``ExecStart``. To see errors:
