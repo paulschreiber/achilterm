@@ -382,8 +382,12 @@ class Multiplex:
                 reason = None
                 if status is not None and status < 0:
                     reason = f"because its command was killed by signal {-status}"
-                if status is None and not collected:
-                    reason = "because its command didn't end"
+                if status is None:
+                    reason = (
+                        "because its status was lost"
+                        if collected
+                        else "because its command didn't end"
+                    )
                 self.finished.append((address, seconds, exited, reason))
                 if collected:
                     # what it started and left running
