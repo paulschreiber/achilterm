@@ -266,10 +266,14 @@ and a jail that reads the journal of the service that runs Achilterm:
 Each terminal allows a few password attempts, so 3 failed terminals are about 9
 guesses. This catches only those who leave ``ssh`` to give up. Someone who closes
 the page after each guess is never blocked, and is limited only by the 6
-terminals a minute above. A rule for ``Terminal for <HOST> was closed after``,
-with a larger ``maxretry``, counts those too, but also people who close a page
-that they are done with, and every terminal when the server stops, or whose
+terminals a minute (see below). A rule for ``Terminal for <HOST> was closed
+after``, with a larger ``maxretry``, counts those too, but also people who close a
+page that they are done with, and every terminal when the server stops, or whose
 command was killed.
+
+The log names the full IPv6 address, but the limits below count a client by its
+/64. Someone with a /64 can use a different address for each terminal, and then
+no address reaches ``maxretry``.
 
 The status is also 255 when ssh can't reach the server or the connection is lost,
 and when someone who logged in ends their session with ``exit 255``, which blocks

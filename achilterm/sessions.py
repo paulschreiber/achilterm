@@ -382,6 +382,8 @@ class Multiplex:
                 reason = None
                 if status is not None and status < 0:
                     reason = f"because its command was killed by signal {-status}"
+                if status is None and not collected:
+                    reason = "because its command didn't end"
                 self.finished.append((address, seconds, exited, reason))
                 if collected:
                     # what it started and left running
@@ -554,9 +556,8 @@ class Multiplex:
         except Exception:
             logger.exception("Closing a terminal whose screen couldn't be drawn")
             with self.lock:
-                self.proc_close(key)
+                self.proc_close(key, "because of a server error")
                 self.last_screens.pop(key, None)
-                self.remember_reason(key, "because of a server error")
             return False
 
     def loop(self):
