@@ -390,3 +390,14 @@ def test_wide_characters():
     assert shown[1].startswith(f"e{accent} "), shown[1]
     term.write(b"\x1bc")
     assert not term.clusters and not term.cluster_codes
+
+
+def test_reports():
+    """Programs are told that the terminal works, and where the cursor is."""
+    term = Terminal(10, 5)
+    term.write(b"\x1b[3;4H\x1b[5n\x1b[6n\x1b[c")
+    assert term.read() == "\x1b[0n\x1b[3;4R\x1b[?6c"
+    # Asking while a wrap is due leaves it due, with the cursor in the last column.
+    term.write(b"\x1b[1;1H0123456789\x1b[6nA")
+    assert term.read() == "\x1b[1;10R"
+    assert (term.cy, term.cx) == (1, 1)
