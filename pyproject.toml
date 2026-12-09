@@ -43,7 +43,15 @@ test = [
 # for checking what is built before it is published
 release = [
     "twine==7.0.0",
+    # kept the same as required-version below, which the workflows install
+    "uv==0.13.13",
 ]
+
+[tool.uv]
+# The workflows install this version of uv, and uv refuses to run as another.
+# Keep it the same as the uv_build version above, which tests/js/lint.test.js
+# checks.
+required-version = "==0.13.13"
 
 [project.urls]
 Homepage = "https://paulschreiber.github.io/achilterm/"
