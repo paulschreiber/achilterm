@@ -26,6 +26,7 @@ from achilterm.achilterm import (
     ThreadingWSGIServer,
     forwarded_address,
     forwarded_client,
+    forwarded_group,
     requested_size,
 )
 from achilterm.sessions import MAX_INPUT, REPLY_ROOM
@@ -337,6 +338,57 @@ def test_forwarded_header_names():
     assert "Traceback" not in errors, errors
 
 
+def test_forwarded_group():
+    """An IPv6 client is in a larger group, and anything else is its own."""
+    for value, group in (
+        ("2001:db8:1:2::/64", "2001:db8:1::/48"),
+        ("2001:db8:1:ffff::/64", "2001:db8:1::/48"),
+        ("2001:db8:2:2::/64", "2001:db8:2::/48"),
+        ("203.0.113.7", "203.0.113.7"),
+        ("?", "?"),
+        ("", ""),
+    ):
+        assert forwarded_group(value) == group, value
+
+
+def test_groups_of_clients():
+    """Someone with many networks in a group can't use up all the terminals."""
+
+    def start(subnet, host=1):
+        return started_by(app, f"2001:db8:0:{subnet}::{host}").status_code
+
+    with running_app("sleep 30", max_sessions=10, max_per_client=3) as app:
+        # 2 clients fill the group's 6, the whole allowance of three more.
+        for subnet in (1, 2):
+            assert [start(subnet) for _ in range(3)] == [200, 200, 200]
+        # A third network in the group has none, but others do.
+        assert start(3) == 409
+        assert start(3, 2) == 409
+        assert started_by(app, "2001:db8:1:1::1").status_code == 200
+        assert started_by(app, "203.0.113.7").status_code == 200
+        # Closing some frees places in the group.
+        for session in list(app.multi.proc)[:2]:
+            post(app, session, x=1)
+        assert start(3) == 200
+
+
+def test_group_starts():
+    """The group's starts a minute are limited as well."""
+    with (
+        running_app("sleep 30", max_sessions=50, max_per_client=50) as app,
+        mock.patch("achilterm.sessions.CLIENT_STARTS", 100),
+        mock.patch("achilterm.sessions.GROUP_STARTS", 4),
+    ):
+        statuses = []
+        for subnet in range(6):
+            response = started_by(app, f"2001:db8:0:{subnet}::1")
+            statuses.append(response.status_code)
+            with app.multi.lock:
+                app.multi.proc_close(response.headers.get("X-Achilterm-Session", ""))
+        assert statuses == [200] * 4 + [409] * 2, statuses
+        assert started_by(app, "2001:db8:1:0::1").status_code == 200
+
+
 def test_closing_a_session():
     """A page that is going away ends its terminal, and frees its place."""
     with running_app("sleep 30", max_per_client=1) as app:
@@ -449,6 +501,34 @@ def serving(app):
             yield server
         finally:
             server.shutdown()
+
+
+def test_error_replies_and_odd_lengths():
+    """Replies made by the server itself carry the same headers, and a length
+    with thousands of digits is just refused."""
+    with (
+        mock.patch("achilterm.achilterm.MAX_CLIENT_REQUESTS", 0),
+        running_app("sleep 30") as app,
+        serving(app) as server,
+    ):
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            link.sendall(b"GET / HTTP/1.0\r\nX-Forwarded-For: 198.51.100.1\r\n\r\n")
+            reply = link.recv(2000).decode()
+        assert reply.startswith("HTTP/1.0 503"), reply
+        assert "Server: achilterm\r\n" in reply, reply
+        assert "X-Content-Type-Options: nosniff" in reply, reply
+        assert "Python" not in reply, reply
+
+    with (
+        running_app("sleep 30") as app,
+        serving(app) as server,
+        mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+    ):
+        head = b"POST /u HTTP/1.0\r\nContent-Length: " + b"9" * 5000 + b"\r\n\r\n"
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            link.sendall(head)
+            assert link.recv(100)[:12] == b"HTTP/1.0 403"
+        assert "Traceback" not in stderr.getvalue(), stderr.getvalue()
 
 
 def test_requests_in_progress():

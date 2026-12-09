@@ -220,9 +220,14 @@ Achilterm counts with whatever you set.
 Behind a proxy that adds an ``X-Forwarded-For`` address, as Apache does,
 Achilterm limits the terminals that one client can open (see
 ``--max-sessions-per-client``). A client is the last address that the proxy adds,
-or for IPv6, its network of 2**64 addresses. A value that isn't an address, such
-as ``unknown``, counts as one client for everyone who has such a value. Without
-the header, requests aren't limited this way, and only the total applies.
+or for IPv6, its network of 2**64 addresses. An IPv6 client is also counted with
+the others in its /48, which may be more than its network: together they can have
+twice as many terminals open and start twice as many a minute, and four times as
+many requests in progress. A value that isn't an address, such as ``unknown``,
+counts as one client for everyone who has such a value. Without the header,
+requests aren't limited this way, and only the total applies. People behind one
+shared address, as at a company or with a proxy or CDN in front of Apache that
+adds no address of its own (see ``mod_remoteip``), share one client's allowance.
 
 Logins made through Achilterm reach SSH from ``localhost``, so tools that
 block addresses after failed logins, such as fail2ban, normally ignore them.
@@ -248,8 +253,10 @@ there, and limit who may log in over SSH from ``localhost``, for example in
         AllowUsers alice bob
         PermitRootLogin no
 
-Give the terminal a host name of its own, not a path on a site that runs other
-applications.
+The limits keep one visitor from using all the terminals, but not many visitors
+together: a few clients with addresses in different /48 networks can still use
+them all. Give the terminal a host name of its own, not a path on a site that
+runs other applications.
 
 Achilterm logs the address that the proxy reports in ``X-Forwarded-For``, with
 the address that connected. Anyone on the machine can reach the port itself and
