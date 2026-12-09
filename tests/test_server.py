@@ -1,4 +1,5 @@
 import contextlib
+import fractions
 import functools
 import os
 import pty
@@ -157,6 +158,9 @@ def test_embedding():
     for timeout in (0, -1, float("nan")):
         with pytest.raises(ValueError, match="timeout must be"):
             AchilTerm(timeout=timeout)
+    for timeout in (300, 0.5, fractions.Fraction(1, 2)):
+        with running_app("sleep 30", timeout=timeout):
+            pass
 
 
 def test_no_name_lookup():
