@@ -49,11 +49,11 @@ achilterm.Terminal = function (id, width, height) {
     dstat.append(opt, " ");
   }
 
-  // A button pressed from the keyboard, or a screen reader, keeps the focus, and
-  // would take every Space and Enter typed next. Pressing one also ends the wait
+  // A button or link used from the keyboard, or a screen reader, keeps the focus,
+  // and would take the Space or Enter typed next. Using one also ends the wait
   // that follows Option-N.
-  function release(button) {
-    button.blur();
+  function release(control) {
+    control.blur();
     forget_tilde();
   }
 
@@ -372,8 +372,9 @@ achilterm.Terminal = function (id, width, height) {
   // Enter or Space is being held down after pressing a button or link.
   let pressing = false;
 
-  function is_link(element) {
-    return element?.tagName === "A";
+  // The link that an element is or is inside, if any.
+  function link_of(element) {
+    return element?.closest?.("a");
   }
 
   // Whether a key is for a button or link that has the focus, as from a screen
@@ -382,7 +383,7 @@ achilterm.Terminal = function (id, width, height) {
     if (!["Enter", " "].includes(ev.key)) {
       return false;
     }
-    const link = ev.key === "Enter" && is_link(ev.target);
+    const link = ev.key === "Enter" && link_of(ev.target);
     if (ev.target === opt_color || ev.target === opt_paste || link) {
       pressing = true;
     } else if (pressing && ev.repeat) {
@@ -474,11 +475,18 @@ achilterm.Terminal = function (id, width, height) {
     tilde = false;
   }
 
-  // A followed link, which opens elsewhere, gives up the focus too, so that the
-  // next Enter is typed.
+  // No mouse button may move the focus to a link, as not all of them click it.
+  function keep_focus(ev) {
+    if (link_of(ev.target)) {
+      ev.preventDefault();
+    }
+  }
+
+  // A followed link, which opens elsewhere, gives up the focus.
   function release_link(ev) {
-    if (is_link(ev.target)) {
-      ev.target.blur();
+    const link = link_of(ev.target);
+    if (link) {
+      release(link);
     }
   }
 
@@ -507,6 +515,7 @@ achilterm.Terminal = function (id, width, height) {
     // last one gets the keys.
     document.onkeypress = keypress;
     document.onkeydown = keydown;
+    document.addEventListener("mousedown", keep_focus);
     document.addEventListener("click", release_link);
     window.addEventListener("beforeunload", confirm_leaving);
     window.addEventListener("blur", forget_tilde);

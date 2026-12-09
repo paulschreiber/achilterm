@@ -89,9 +89,13 @@ test("pressing a button ends the wait that follows Option-N", async () => {
 test("Enter on a link follows it instead of being sent", async () => {
   const page = await loadPage().start();
   let blurred = 0;
-  const link = { tagName: "A", blur: () => blurred++ };
+  const link = { closest: () => link, blur: () => blurred++ };
   assert.equal(page.keypress({ key: "Enter", charCode: 13, target: link }).prevented, false);
-  page.clickOn(link);
+  // an image inside the link
+  const image = { closest: () => link };
+  assert.equal(page.pressOn(image), true);
+  assert.equal(page.pressOn({ closest: () => null }), false);
+  page.clickOn(image);
   assert.equal(blurred, 1);
   // A link only takes Enter, so a space is typed.
   page.type(" ", link);
