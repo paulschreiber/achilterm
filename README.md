@@ -205,8 +205,10 @@ To limit access to known networks, replace ``Require all granted`` with:
 
 Behind a proxy that adds an ``X-Forwarded-For`` address, as Apache does,
 Achilterm limits the terminals that one client can open (see
-``--max-sessions-per-client``). Without that address, requests aren't limited
-this way, and only the total applies.
+``--max-sessions-per-client``). A client is the last address that the proxy adds,
+or for IPv6, its network of 2**64 addresses. A value that isn't an address, such
+as ``unknown``, counts as one client for everyone who has such a value. Without
+the header, requests aren't limited this way, and only the total applies.
 
 Logins made through Achilterm reach SSH from ``localhost``, so tools that
 block addresses after failed logins, such as fail2ban, normally ignore them.

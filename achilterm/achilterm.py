@@ -423,8 +423,10 @@ class RequestHandler(WSGIRequestHandler):
         # What the others say, without them
         for name in names:
             key = "HTTP_" + name.replace("-", "_").upper()
-            if "_" not in name and key in affected:
-                environ[key] = ",".join(self.headers.get_all(name))
+            # Not CONTENT_TYPE and the like, which wsgiref gives no HTTP_ name.
+            if "_" not in name and key in affected and key[5:] not in environ:
+                values = (value.strip() for value in self.headers.get_all(name))
+                environ[key] = ",".join(values)
         return environ
 
     def setup(self):
