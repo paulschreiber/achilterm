@@ -266,8 +266,9 @@ class Multiplex:
 
     @synchronized
     def close(self, key):
-        """End a session whose page has gone, if it's still running."""
+        """End a session whose page has gone, and forget the screen kept for it."""
         self.proc_close(key, "because the page was closed")
+        self.last_screens.pop(key, None)
 
     def proc_close(self, key, reason=None, keep_screen=False):
         """End a session. Its page is told the reason, if one is given, after
