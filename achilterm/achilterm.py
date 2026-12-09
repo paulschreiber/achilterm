@@ -147,6 +147,7 @@ def char_width(c):
 # seconds. Browsers may slow a hidden tab's requests to one a minute, so shorter
 # timeouts than the minimum would close terminals that are still open.
 DEFAULT_TIMEOUT = 300
+MINIMUM_TIMEOUT = 90
 # How many terminals can be open at once. Each is a process, and anyone who can
 # reach the server can ask for one.
 DEFAULT_MAX_SESSIONS = 20
@@ -155,7 +156,6 @@ SESSION_LIMITS = range(1, 10000)
 # and the most input kept for a command that isn't reading it.
 MAX_REQUEST = 2**20
 MAX_INPUT = 4 * 2**20
-MINIMUM_TIMEOUT = 90
 # The TCP ports the server can be given; 0 picks a free one.
 PORTS = range(65536)
 # Give up on a request after this many seconds of silence, whether or not any of
@@ -1087,6 +1087,10 @@ class Multiplex:
                 proc.update(seen=time.monotonic(), sent=False)
                 proc["input"].clear()  # what the command never read
                 self.last_screens[key] = proc
+                # Ended terminals don't count towards the limit, so limit these
+                # too, forgetting the oldest.
+                while len(self.last_screens) > self.max_sessions:
+                    del self.last_screens[next(iter(self.last_screens))]
             with contextlib.suppress(OSError):
                 os.close(proc["fd"])
             with contextlib.suppress(OSError):
@@ -1178,26 +1182,32 @@ class Multiplex:
 
     @synchronized
     def proc_write(self, key, s):
+        """Send input to a session, or return False if there's no room for it."""
         if key in self.proc:
             data = s.encode("utf-8")
             # A command that has stopped reading mustn't fill the memory.
-            if len(self.proc[key]["input"]) + len(data) <= MAX_INPUT:
-                self.proc[key]["input"] += data
+            if len(self.proc[key]["input"]) + len(data) > MAX_INPUT:
+                return False
+            self.proc[key]["input"] += data
             self.proc_flush(key)
             if self.proc[key]["input"]:
                 self.wake()  # to wait for room for the rest
+        return True
 
     def send_keys(self, key, keys):
-        """Send what was typed, and wait briefly for output, such as its echo.
+        """Send what was typed, and wait briefly for output, such as its echo, or
+        return False if there's no room for it.
 
         This only makes a prompt reply likely: other output also ends the wait.
         """
         proc = self.proc.get(key)
         if proc:
             proc["output"].clear()
-            self.proc_write(key, keys)
+            if not self.proc_write(key, keys):
+                return False
             # Not all input produces output, so don't wait long.
             proc["output"].wait(OUTPUT_WAIT)
+        return True
 
     @synchronized
     def proc_flush(self, key):
@@ -1367,14 +1377,19 @@ class AchilTerm:
                 except TooManySessions:
                     # The page shows this, and doesn't keep asking.
                     refused = refuse(
-                        409, "Too many terminals are open. Close one, then reload."
+                        409,
+                        "Too many terminals are open. Exit one, or wait a few "
+                        "minutes for closed ones to end, then reload.",
                     )
                     return refused(environ, start_response)
                 if session is None:
                     refused = refuse(503, "The server is stopping.")
                     return refused(environ, start_response)
-            if k:
-                self.multi.send_keys(session, k)
+            if k and not self.multi.send_keys(session, k):
+                # The page then drops the rest of what it has, rather than send
+                # input with a part missing, and says that some may be lost.
+                refused = refuse(429, "The command isn't reading its input.")
+                return refused(environ, start_response)
             time.sleep(0.002)  # for the rest of the output
             # A page that lost a response asks for the whole screen again.
             dump = self.multi.dump(session, c, bool(req.POST.get("f")))
