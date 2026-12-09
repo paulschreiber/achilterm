@@ -10,7 +10,8 @@ const skip = !fs.existsSync(CONFIG);
 
 test("the ESLint hook installs the version its rev names", { skip }, () => {
   const config = fs.readFileSync(CONFIG, "utf8");
-  const rev = /mirrors-eslint\s+rev: v(\S+)/.exec(config);
+  // The rev is a commit, and the comment after it names the version.
+  const rev = /mirrors-eslint\s+rev: \w+\s+# frozen: v(\S+)/.exec(config);
   const installed = /- eslint@(\S+)/.exec(config);
   assert.equal(installed[1], rev[1]);
 });
