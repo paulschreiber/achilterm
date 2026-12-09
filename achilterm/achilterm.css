@@ -1,9 +1,12 @@
-pre.stat {
+pre.stat,
+pre.term {
 	margin: 0px;
 	padding: 4px;
 	font-family: monospace;
-	white-space: pre-wrap;
 	background-color: black;
+}
+pre.stat {
+	white-space: pre-wrap;
 	border-top: 1px solid black;
 	color: white;
 }
@@ -30,11 +33,7 @@ pre.term {
 	/* Show cells in order, even for right-to-left text. */
 	direction: ltr;
 	unicode-bidi: bidi-override;
-	margin: 0px;
-	padding: 4px;
-	font-family: monospace;
 	white-space: pre;
-	background-color: black;
 	border-top: 1px solid white;
 	color: #eee;
 	/* Leave room for the buttons above even a very narrow screen. */
