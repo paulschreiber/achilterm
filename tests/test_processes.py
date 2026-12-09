@@ -13,7 +13,7 @@ import pytest
 from achilterm.achilterm import STOP_SIGNALS
 from helpers import (
     COMMAND,
-    app_screen,
+    app_expect,
     connection_refused,
     fetch,
     is_collected,
@@ -50,8 +50,7 @@ def check_cleanup():
         """A session, its process and that process's own child."""
         session = new_app_session(app)
         pid = app.multi.proc[session].pid
-        send = functools.partial(app_screen, app, session)
-        screen = wait_for_screen(send, mode + "\r", "child [0-9]+")
+        screen = app_expect(app, session, mode + "\r", "child [0-9]+")
         child = int(re.search("child ([0-9]+)", screen_text(screen))[1])
         return session, pid, child
 
@@ -218,8 +217,8 @@ def test_without_path():
     with mock.patch.dict(os.environ), running_app(command) as app:
         del os.environ["PATH"]
         # The whole screen: the reply that started the terminal may have shown it.
-        send = functools.partial(app_screen, app, new_app_session(app), f=1)
-        wait_for_screen(send, "", re.escape(f"path={os.defpath}"))
+        session = new_app_session(app)
+        app_expect(app, session, "", re.escape(f"path={os.defpath}"), f=1)
 
 
 def test_environment():
@@ -239,5 +238,5 @@ def test_environment():
     with mock.patch.dict(os.environ, locale), running_app(command) as app:
         with mock.patch("fcntl.fcntl", slow):
             session = new_app_session(app)
-        send = functools.partial(app_screen, app, session, f=1)
-        wait_for_screen(send, "", r"en_CA\.UTF-8,unset,C\.UTF-8\s+25 80\s+iutf8 ")
+        pattern = r"en_CA\.UTF-8,unset,C\.UTF-8\s+25 80\s+iutf8 "
+        app_expect(app, session, "", pattern, f=1)

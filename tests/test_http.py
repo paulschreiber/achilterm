@@ -213,9 +213,7 @@ def test_limits():
 
 def started_by(app, client):
     """Ask for a new terminal, as a page that a proxy passes on for this client."""
-    headers = {**PAGE_HEADERS, "X-Forwarded-For": f"203.0.113.9, {client}"}
-    request = webob.Request.blank("/u", headers=headers, POST=terminal_query())
-    return request.get_response(app)
+    return post(app, headers={"X-Forwarded-For": f"203.0.113.9, {client}"})
 
 
 def test_logged_address():

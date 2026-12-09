@@ -1,6 +1,7 @@
 """What the tests share."""
 
 import contextlib
+import functools
 import gzip
 import os
 import re
@@ -126,10 +127,11 @@ def start_server(*options):
     return server, port, f"http://127.0.0.1:{port}/"
 
 
-def post(app, session="", keys="", **extra):
+def post(app, session="", keys="", headers=None, **extra):
     """Ask an application running here for a terminal's screen."""
     query = terminal_query(session, keys, **extra)
-    request = webob.Request.blank("/u", headers=PAGE_HEADERS, POST=query)
+    headers = {**PAGE_HEADERS, **(headers or {})}
+    request = webob.Request.blank("/u", headers=headers, POST=query)
     return request.get_response(app)
 
 
@@ -166,6 +168,12 @@ def app_screen(app, session, keys="", **extra):
     response = post(app, session, keys, **extra)
     response.decode_content()
     return response.text
+
+
+def app_expect(app, session, keys, pattern, **extra):
+    """Send keys to an application running here, then wait for the screen."""
+    send = functools.partial(app_screen, app, session, **extra)
+    return wait_for_screen(send, keys, pattern)
 
 
 def is_collected(pid):
