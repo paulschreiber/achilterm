@@ -35,6 +35,8 @@ MINIMUM_TIMEOUT = 90
 DEFAULT_MAX_SESSIONS = 10
 # How many of them one client can have open, so that one can't take them all
 DEFAULT_MAX_PER_CLIENT = 3
+# What to tell someone who can't start a terminal
+EXIT_ONE = "Exit one, or wait a few minutes for closed ones to time out, then reload."
 # How many terminals one client can start in this many seconds, so that opening
 # and ending them can't be used to flood the logins they lead to
 CLIENT_STARTS = 6
@@ -135,10 +137,7 @@ class Multiplex:
         if sum(proc.client == client for proc in self.proc.values()) >= (
             self.max_per_client
         ):
-            raise TooManySessions(
-                "You have too many terminals open. Exit one, or wait a few "
-                "minutes for closed ones to time out, then reload."
-            )
+            raise TooManySessions("You have too many terminals open. " + EXIT_ONE)
 
     @synchronized
     def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT, client=""):
@@ -146,10 +145,7 @@ class Multiplex:
         if not self.alive:
             return None
         if len(self.proc) >= self.max_sessions:
-            raise TooManySessions(
-                "Too many terminals are open. Exit one, or wait a few minutes for "
-                "closed ones to time out, then reload."
-            )
+            raise TooManySessions("Too many terminals are open. " + EXIT_ONE)
         if client:  # which a proxy gives, for someone who isn't on this machine
             self.admit(client)
         key = secrets.token_hex(16)
