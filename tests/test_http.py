@@ -269,6 +269,10 @@ def test_closing_a_session():
         assert not app.multi.proc
         assert app.multi.close_reasons[session].endswith("the page was closed")
         assert started_by(app, "198.51.100.1").status_code == 200
+        # Nor is the last screen of a command that ended kept for it.
+        app.multi.last_screens[session] = object()
+        assert post(app, session, x=1).status_code == 204
+        assert session not in app.multi.last_screens
         # Only a request from a page is believed.
         request = webob.Request.blank("/u", POST=terminal_query(session, x=1))
         assert request.get_response(app).status_code == 403
