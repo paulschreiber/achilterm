@@ -395,6 +395,15 @@ class RequestHandler(WSGIRequestHandler):
 
         self.wfile.write = send_in_pieces
 
+    def address_string(self):
+        """Who is logged: the proxy's client, if it says, else who connected."""
+        # There are no headers if the request couldn't be read.
+        headers = getattr(self, "headers", None) or {}
+        forwarded = headers.get("X-Forwarded-For", "")
+        # Only what an address is made of, so that nothing can be added to a log.
+        address = re.sub(r"[^0-9A-Fa-f:.]", "", forwarded.rsplit(",", 1)[-1])
+        return address[:45] or super().address_string()
+
     def parse_request(self):
         try:
             return super().parse_request()

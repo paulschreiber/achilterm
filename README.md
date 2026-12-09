@@ -223,6 +223,17 @@ and try passwords, so the limits keep one visitor from using them all, but not
 many visitors together. Give the terminal a host name of its own, not a path on
 a site that runs other applications.
 
+Achilterm logs the address that the proxy reports in ``X-Forwarded-For``. Other
+local users can't reach a terminal's page through the proxy, but they can reach
+the port itself, so on a machine shared with people you don't trust, don't leave
+the port unused while the service is stopped, and keep its firewall rules to
+local access only.
+
+The Paste button sends text to the terminal at once, as if it were typed, and
+not as a bracketed paste, so a program can't tell it from typing. Anything
+copied from a web page may contain hidden lines, so look at it first in a text
+editor before pasting commands into a terminal that is logged in.
+
 Changelog
 ---------
 
@@ -244,6 +255,8 @@ The first release of ``achilterm-ng``.
    (not ``Terminal_ctor`` or ``window.achilterm``), which returns nothing
 
 -  Requests for host names other than localhost need ``--allow-host``
+
+-  The log names the address that a proxy reports in ``X-Forwarded-For``
 
 -  The server serves at most 128 connections at once, and refuses a request
    whose start line and headers add up to more than 64 kB
