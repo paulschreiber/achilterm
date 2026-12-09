@@ -1218,14 +1218,15 @@ class Multiplex:
     @synchronized
     def proc_write(self, key, s):
         """Send input to a session, or return False if there's no room for it."""
-        if key in self.proc:
+        proc = self.proc.get(key)
+        if proc:
             data = s.encode("utf-8")
             # A command that has stopped reading mustn't fill the memory.
-            if len(self.proc[key].input) + len(data) > MAX_INPUT:
+            if len(proc.input) + len(data) > MAX_INPUT:
                 return False
-            self.proc[key].input += data
+            proc.input += data
             self.proc_flush(key)
-            if self.proc[key].input:
+            if proc.input:
                 self.wake()  # to wait for room for the rest
         return True
 
