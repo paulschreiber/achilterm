@@ -139,9 +139,10 @@ The unit expects ``/usr/local/bin/achilterm``. If yours is elsewhere, change
 
     $ sudo journalctl -u achilterm
 
-Achilterm listens on ``127.0.0.1`` and ``::1`` (both, so that no other program
-can take either) and serves plain HTTP. For remote access,
-use an SSH tunnel or an HTTPS reverse proxy with access control.
+Achilterm listens on ``127.0.0.1`` and, if the machine has IPv6, ``::1``, which
+are the two addresses that ``localhost`` can mean, so that no other program can
+take either. It serves plain HTTP. For remote access, use an SSH tunnel or an
+HTTPS reverse proxy with access control.
 
 Apache configuration example
 ----------------------------
@@ -204,6 +205,18 @@ To limit access to known networks, replace ``Require all granted`` with:
 
     Require ip 192.0.2.0/24
 
+Achilterm's time limits for a request (10 seconds for the headers, then 16 KiB
+a second for the body) don't reach a slow visitor behind Apache, which passes a
+request on only once it has all its headers. Set Apache's own limits in the
+virtual host, for example (``handshake`` needs Apache 2.4.39 or later):
+
+    RequestReadTimeout handshake=5 header=10-20,MinRate=500 body=10-30,MinRate=1000
+
+Leave Apache adding the ``X-Forwarded-For`` header, as it does by default.
+``ProxyAddHeaders Off`` stops it, so that the limits for each client no longer
+apply, and ``RequestHeader set X-Forwarded-For`` replaces the address that
+Achilterm counts with whatever you set.
+
 Behind a proxy that adds an ``X-Forwarded-For`` address, as Apache does,
 Achilterm limits the terminals that one client can open (see
 ``--max-sessions-per-client``). A client is the last address that the proxy adds,
@@ -247,8 +260,9 @@ can also reach a terminal's page through the proxy, unless you limit that, as in
 leave the port unused while the service is stopped, and keep its firewall rules to
 local access only.
 
-Achilterm listens on both loopback addresses and won't start if another program
-already has the port on ``::1``, where "localhost" may lead a client first.
+Achilterm won't start if another program already has the port on ``::1``, where
+"localhost" may lead a client first. If the machine has no IPv6 when it starts,
+it listens on ``127.0.0.1`` only, so restart it after turning IPv6 on.
 
 The Paste button sends text to the terminal at once, as if it were typed, and
 not as a bracketed paste, so a program can't tell it from typing. Anything
