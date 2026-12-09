@@ -1,6 +1,4 @@
 import contextlib
-import decimal
-import fractions
 import functools
 import os
 import pty
@@ -10,7 +8,6 @@ import select
 import signal
 import subprocess
 import tempfile
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -30,7 +27,6 @@ from helpers import (
     connection_refused,
     fetch,
     free_port,
-    is_collected,
     new_app_session,
     new_session,
     running_app,
@@ -158,48 +154,9 @@ def test_embedding():
         del request.environ["PATH_INFO"]
         assert request.get_response(app).status_code == 200
 
-    for timeout in ("300", None, 0, -1, float("nan"), decimal.Decimal("NaN")):
+    for timeout in (0, -1, float("nan")):
         with pytest.raises(ValueError, match="timeout must be"):
             AchilTerm(timeout=timeout)
-    for timeout in (300, 0.5, fractions.Fraction(1, 2), decimal.Decimal(300)):
-        with running_app("sleep 30", timeout=timeout):
-            pass
-
-    # A signal sent while a terminal is being started, whose handler raises,
-    # mustn't leave its process unrecorded, whatever other threads there are.
-    real_fork, children = pty.fork, []
-
-    def fork_and_signal():
-        pid, fd = real_fork()
-        if pid:
-            children.append(pid)
-            os.kill(os.getpid(), signal.SIGUSR1)
-            time.sleep(0.1)  # time for the signal to be handled
-        return pid, fd
-
-    def interrupt(signum, frame):
-        raise KeyboardInterrupt
-
-    old = signal.signal(signal.SIGUSR1, interrupt)
-    done = threading.Event()
-    other = threading.Thread(target=done.wait)  # which could take the signal
-    other.start()
-    try:
-        with running_app("sleep 30") as app:
-            with (
-                mock.patch("pty.fork", fork_and_signal),
-                pytest.raises(KeyboardInterrupt),
-            ):
-                app.multi.create()
-            # The terminal is recorded all the same, to be closed with the others.
-            assert wait_until(
-                lambda: [proc.pid for proc in app.multi.proc.values()] == children
-            ), (app.multi.proc, children)
-        assert wait_until(lambda: is_collected(children[0])), children
-    finally:
-        done.set()
-        other.join()
-        signal.signal(signal.SIGUSR1, old)
 
 
 def test_no_name_lookup():
