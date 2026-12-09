@@ -291,7 +291,8 @@ def test_end_is_logged(caplog):
     caplog.clear()
     with running_app("trap 'exit 255' TERM HUP; echo ready; sleep 60 & wait") as app:
         session = new_app_session(app)
-        app_expect(app, session, "", "ready")
+        # The whole screen each time: it may have been drawn before the first asking.
+        app_expect(app, session, "", "ready", f="1")
         post(app, session, x="1")
         assert wait_until(lines), "nothing was logged"
         assert re.fullmatch(
