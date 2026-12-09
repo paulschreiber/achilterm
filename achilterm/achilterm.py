@@ -33,7 +33,6 @@ import sys
 import threading
 import time
 from importlib import metadata
-from socketserver import ThreadingMixIn
 from urllib.parse import urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
@@ -166,6 +165,11 @@ def argument_type(check):
     return convert
 
 
+def number_argument(name, allowed):
+    """A type for argparse that takes a whole number in the range allowed."""
+    return argument_type(lambda text: whole_number(text, name, allowed))
+
+
 def requested_size(fields):
     """The size a page asks for a new terminal, or the usual size if that's
     missing or no terminal can have it."""
@@ -178,7 +182,7 @@ def requested_size(fields):
         return DEFAULT_WIDTH, DEFAULT_HEIGHT
 
 
-class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
+class ThreadingWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
     def __init__(self, *args, **kwargs):
@@ -298,9 +302,10 @@ class AchilTerm:
 
     def terminal(self, req):
         """Send a page's keys to its terminal, and return the screen."""
-        session = req.POST["s"]
-        k = req.POST.get("k", "")
-        if req.POST.get("x"):
+        fields = req.POST
+        session = fields["s"]
+        k = fields.get("k", "")
+        if fields.get("x"):
             # The page is gone.
             self.multi.close(session)
             return webob.Response(status=204)
@@ -308,7 +313,7 @@ class AchilTerm:
             # A page that names no session is new, and gets a terminal.
             try:
                 session = self.multi.create(
-                    *requested_size(req.POST),
+                    *requested_size(fields),
                     client=forwarded_address(req.headers.get("X-Forwarded-For", "")),
                 )
             except TooManySessions as error:
@@ -322,7 +327,7 @@ class AchilTerm:
             return refuse(429, "The command isn't reading its input.")
         time.sleep(0.002)  # for the rest of the output
         # A page that lost a response asks for the whole screen again.
-        dump = self.multi.dump(session, bool(req.POST.get("f")))
+        dump = self.multi.dump(session, bool(fields.get("f")))
         if dump is False:
             # Don't start another terminal in its place: the person may go on
             # typing as if it were the one that ended.
@@ -449,7 +454,7 @@ def main():
     parser.add_argument(
         "-p",
         "--port",
-        type=argument_type(lambda text: whole_number(text, "port", PORTS)),
+        type=number_argument("port", PORTS),
         default=8022,
         help="set the TCP port (default: %(default)s)",
     )
@@ -474,14 +479,14 @@ def main():
     parser.add_argument(
         "-w",
         "--width",
-        type=argument_type(lambda text: whole_number(text, "width", WIDTHS)),
+        type=number_argument("width", WIDTHS),
         default=DEFAULT_WIDTH,
         help=f"set the width, from {WIDTHS[0]} to {WIDTHS[-1]} (default: %(default)s)",
     )
     parser.add_argument(
         "-H",
         "--height",
-        type=argument_type(lambda text: whole_number(text, "height", HEIGHTS)),
+        type=number_argument("height", HEIGHTS),
         default=DEFAULT_HEIGHT,
         help=f"set the height, from {HEIGHTS[0]} to {HEIGHTS[-1]} "
         "(default: %(default)s)",
@@ -495,17 +500,13 @@ def main():
     )
     parser.add_argument(
         "--max-sessions",
-        type=argument_type(
-            lambda text: whole_number(text, "max-sessions", SESSION_LIMITS)
-        ),
+        type=number_argument("max-sessions", SESSION_LIMITS),
         default=DEFAULT_MAX_SESSIONS,
         help="the most terminals open at once (default: %(default)s)",
     )
     parser.add_argument(
         "--max-sessions-per-client",
-        type=argument_type(
-            lambda text: whole_number(text, "max-sessions-per-client", SESSION_LIMITS)
-        ),
+        type=number_argument("max-sessions-per-client", SESSION_LIMITS),
         default=DEFAULT_MAX_PER_CLIENT,
         help="the most terminals open for one address, as a proxy reports it in "
         "X-Forwarded-For (default: %(default)s)",
@@ -521,10 +522,7 @@ def main():
         "(default: only localhost, 127.0.0.1 and ::1)",
     )
     args = parser.parse_args()
-    if args.log:
-        handler_class = RequestHandler
-    else:
-        handler_class = NoLogWSGIRequestHandler
+    handler_class = RequestHandler if args.log else NoLogWSGIRequestHandler
     # Close the terminals when stopped, as by Ctrl-C, kill or closing the terminal
     # running the server, unless a signal is meant to be ignored, as hangups are
     # under nohup. Block these signals before starting any threads, which inherit
