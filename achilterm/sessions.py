@@ -203,8 +203,8 @@ class Multiplex:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             self.wake()  # to watch the new terminal
         except BaseException:
-            # Don't keep a terminal that nobody was given.
-            self.proc_close(key)
+            # Don't keep a terminal that nobody was given, or say it was closed.
+            self.proc_close(key, log=False)
             raise
         return key
 
@@ -313,7 +313,7 @@ class Multiplex:
         self.proc_close(key, "because the page was closed")
         self.last_screens.pop(key, None)
 
-    def proc_close(self, key, reason=None, keep_screen=False):
+    def proc_close(self, key, reason=None, keep_screen=False, log=True):
         """End a session. Its page is told the reason, if one is given, after
         receiving the last screen, if that's to be kept."""
         proc = self.proc.pop(key, None)
@@ -342,7 +342,8 @@ class Multiplex:
                 until = time.monotonic() + ENDING_WAIT
                 self.ended[proc.pid] = (proc.address, seconds, until)
             else:
-                self.finished.append((proc.address, seconds, None, reason))
+                if log:
+                    self.finished.append((proc.address, seconds, None, reason))
                 self.terminate(proc.pid)
             self.ending[proc.pid] = time.monotonic() + KILL_DELAY
 

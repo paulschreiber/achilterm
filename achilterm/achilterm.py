@@ -822,4 +822,7 @@ def main():
     finally:
         at.multi.die()
         at.multi.thread.join()
-        log_writer.stop()  # writing what is left
+        # Writing what is left, but not waiting for a stderr that nobody reads.
+        writing = threading.Thread(target=log_writer.stop, daemon=True)
+        writing.start()
+        writing.join(2)

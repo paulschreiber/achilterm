@@ -240,13 +240,13 @@ Achilterm logs how each terminal ended, with the address that the proxy reports,
 whether or not it logs requests (``--log``), so that fail2ban can block the
 address instead. ``ssh`` exits with status 255 when it gives up on a login:
 
-    [28/Dec/2026 21:04:11] Terminal for 203.0.113.7 ended with status 255 after 9 s
+    [09/Dec/2026 16:04:11] Terminal for 203.0.113.7 ended with status 255 after 9 s
 
 A terminal that this server closes, because its page closed or went away or the
 server stopped, is logged without a status, as ``ssh`` also exits with 255 when it
 is ended while logged in:
 
-    [28/Dec/2026 21:04:20] Terminal for 203.0.113.7 was closed after 9 s because the page was closed
+    [09/Dec/2026 16:04:20] Terminal for 203.0.113.7 was closed after 9 s because the page was closed
 
 A filter for the first, in ``/etc/fail2ban/filter.d/achilterm.conf``:
 
