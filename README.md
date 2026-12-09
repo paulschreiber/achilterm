@@ -15,7 +15,7 @@ or later.
 Achilterm is initially forked from Ajaxterm which was inspired by
 Anyterm.
 
-Achilterm was developed by Florent Gallaire <f@gallai.re>
+Achilterm was developed by Florent Gallaire <fgallaire@gmail.com>
 
 Original source: <https://github.com/fgallaire/achilterm>
 
