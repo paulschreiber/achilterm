@@ -34,6 +34,28 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+# Only the pseudo-terminals and other devices that a terminal needs, and only
+# the processes of this service in /proc, of which it reads only its own
+# descriptors.
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateIPC=yes
+UMask=0077
+# Only the system calls of an ordinary service, and not those of a program that
+# manages the system. Running as root with /bin/login needs more: remove the
+# SystemCallFilter lines and MemoryDenyWriteExecute then, as with the
+# capabilities above. Tried with a login through ssh, which needed none of them.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+MemoryDenyWriteExecute=yes
+# It only needs to reach itself and the SSH server on this machine. Adding these
+# limits it to that, but they need a kernel with cgroup BPF support, so try them
+# before depending on them:
+# IPAddressDeny=any
+# IPAddressAllow=localhost
 
 [Install]
 WantedBy=multi-user.target
