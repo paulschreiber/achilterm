@@ -41,6 +41,7 @@ PrivateDevices=yes
 ProtectProc=invisible
 ProcSubset=pid
 PrivateIPC=yes
+RemoveIPC=yes
 UMask=0077
 # Only the system calls of an ordinary service, and not those of a program that
 # manages the system. Running as root with /bin/login needs more: remove the
@@ -52,8 +53,9 @@ SystemCallFilter=~@privileged @resources
 SystemCallErrorNumber=EPERM
 MemoryDenyWriteExecute=yes
 # It only needs to reach itself and the SSH server on this machine. Adding these
-# limits it to that, but they need a kernel with cgroup BPF support, so try them
-# before depending on them:
+# limits it to that, but they need a kernel that enforces cgroup BPF filters
+# (not every container does: the ChromeOS Linux container ignores them), so
+# check that a connection to another address is refused before depending on them:
 # IPAddressDeny=any
 # IPAddressAllow=localhost
 
