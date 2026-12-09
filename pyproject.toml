@@ -70,4 +70,13 @@ module-name = "achilterm"
 module-root = ""
 # Installed relative to the environment's prefix, for the man page.
 data = { data = "data" }
-source-include = ["achilterm.service", "img/**", "tests/**"]
+source-include = [
+    "achilterm.service",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "docs/**",
+    "fail2ban/**",
+    "logcheck/**",
+    "img/**",
+    "tests/**",
+]
