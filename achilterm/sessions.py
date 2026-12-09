@@ -92,6 +92,9 @@ class Session:
     sent: bool = False
     # who started it, if a proxy said: an address
     client: str = ""
+    # held while the terminal is written to or drawn, which can take long for
+    # output made to be hard to handle, and mustn't hold up other sessions
+    term_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
 
 class Multiplex:
@@ -361,34 +364,39 @@ class Multiplex:
         }
         self.starts = {client: starts for client, starts in recent.items() if starts}
 
-    @synchronized
     def proc_read(self, key):
-        proc = self.proc.get(key)
-        if proc is None:
-            return
+        with self.lock:
+            proc = self.proc.get(key)
+            if proc is None:
+                return
+            try:
+                data = os.read(proc.fd, 65536)
+            except BlockingIOError:
+                return  # there's nothing to read after all
+            except OSError:
+                data = b""
+            if not data:
+                # The command has ended. Reading then fails on Linux, but on macOS
+                # and BSD every read returns nothing. Its page may not have seen
+                # the last of its output yet, so keep the screen.
+                self.proc_close(key, keep_screen=True)
+                return
+        # Without the lock for all sessions, which would wait for this one's
+        # output to be drawn. Only this thread writes to terminals, in order.
         try:
-            data = os.read(proc.fd, 65536)
-        except BlockingIOError:
-            return  # there's nothing to read after all
-        except OSError:
-            data = b""
-        if not data:
-            # The command has ended. Reading then fails on Linux, but on macOS and
-            # BSD every read returns nothing. Its page may not have seen the last
-            # of its output yet, so keep the screen.
-            self.proc_close(key, keep_screen=True)
-            return
-        try:
-            term = proc.term
-            term.write(data)
+            with proc.term_lock:
+                proc.term.write(data)
+                reply = proc.term.read()
             proc.output.set()
-            reply = term.read()
-            if reply and len(proc.input) <= REPLY_ROOM:
-                self.proc_write(key, reply)
+            if reply:
+                with self.lock:
+                    if len(proc.input) <= REPLY_ROOM:
+                        self.proc_write(key, reply)
         except Exception:
             # A fault in one terminal mustn't stop the others.
             logger.exception("Closing a terminal whose output couldn't be handled")
-            self.proc_close(key, "because of a server error")
+            with self.lock:
+                self.proc_close(key, "because of a server error")
 
     @synchronized
     def proc_write(self, key, s):
@@ -435,30 +443,35 @@ class Multiplex:
                 # which first reads the rest of its output.
                 proc.input.clear()
 
-    @synchronized
     def dump(self, key, full=False):
         """The screen to send a session's page, or False if it has ended."""
-        proc = self.proc.get(key)
-        if proc is None:
-            # Send a command's last screen until the page shows that it arrived,
-            # by asking again without wanting the whole screen once more.
-            proc = self.last_screens.get(key)
-            if proc is None or (proc.sent and not full):
-                self.last_screens.pop(key, None)
-                return False
-            proc.sent = True
-        proc.seen = time.monotonic()
-        proc.shown += 1
+        with self.lock:
+            proc = self.proc.get(key)
+            if proc is None:
+                # Send a command's last screen until the page shows that it
+                # arrived, by asking again without wanting the whole screen once
+                # more.
+                proc = self.last_screens.get(key)
+                if proc is None or (proc.sent and not full):
+                    self.last_screens.pop(key, None)
+                    return False
+                proc.sent = True
+            proc.seen = time.monotonic()
+            proc.shown += 1
         try:
-            term = proc.term
-            if full:
-                term.last_html = ""  # send the screen even if it hasn't changed
-            return term.dumphtml()
+            # Not under the lock for all sessions, which this one's output may
+            # keep waiting for it.
+            with proc.term_lock:
+                term = proc.term
+                if full:
+                    term.last_html = ""  # send the screen even if it hasn't changed
+                return term.dumphtml()
         except Exception:
             logger.exception("Closing a terminal whose screen couldn't be drawn")
-            self.proc_close(key)
-            self.last_screens.pop(key, None)
-            self.remember_reason(key, "because of a server error")
+            with self.lock:
+                self.proc_close(key)
+                self.last_screens.pop(key, None)
+                self.remember_reason(key, "because of a server error")
             return False
 
     def loop(self):

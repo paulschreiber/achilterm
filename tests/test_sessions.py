@@ -1,8 +1,10 @@
+import threading
 import time
 from unittest import mock
 
 from achilterm.sessions import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
 from helpers import (
+    app_screen,
     is_running,
     new_app_session,
     post,
@@ -96,6 +98,32 @@ def test_output_fault(caplog):
             assert errors == [("achilterm.sessions", RuntimeError)], errors
         assert post(app, other).status_code == 200
         assert app.multi.thread.is_alive()
+
+
+def test_slow_output_doesnt_hold_up_other_sessions():
+    """While one terminal's output is being drawn, the others are still served."""
+    with running_app("while :; do echo busy; sleep 1; done") as app:
+        slow = new_app_session(app)
+        other = new_app_session(app)
+        reading, release = threading.Event(), threading.Event()
+        write = app.multi.proc[slow].term.write
+
+        def stall(data):
+            reading.set()
+            release.wait(10)
+            return write(data)
+
+        app.multi.proc[slow].term.write = stall
+        try:
+            assert reading.wait(5), "its output was never read"
+            start = time.monotonic()
+            assert post(app, other).status_code == 200
+            assert new_app_session(app)
+            assert time.monotonic() - start < 3
+        finally:
+            release.set()
+        # and what was held is drawn when it's let go
+        assert wait_until(lambda: "busy" in screen_text(app_screen(app, slow, f=1)))
 
 
 def test_end_of_output():
