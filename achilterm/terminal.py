@@ -63,6 +63,8 @@ SECOND_HALF = 0
 FIRST_CLUSTER = 0x110000
 # the most characters in one cell
 CLUSTER_LENGTH = 16
+# What is sent for a screen that hasn't changed.
+IDEM = '<?xml version="1.0"?><idem></idem>'
 # Format characters that take a cell, unlike the rest, in the C library.
 VISIBLE_FORMATS = frozenset(
     map(chr, [*range(0x600, 0x606), 0x6DD, 0x70F, 0x890, 0x891, 0x8E2])
@@ -190,6 +192,10 @@ class Terminal:
         # in a title or other string, whose text is ignored
         self.in_string = False
         self.last_html = ""
+        # How many times it has been written to, and the number when last drawn,
+        # so that a screen that nothing changed needn't be drawn again.
+        self.writes = 0
+        self.drawn = 0
 
     def peek(self, y1, x1, y2, x2):
         return self.scr[self.width * y1 + x1 : self.width * y2 + x2]
@@ -552,6 +558,7 @@ class Terminal:
                     self.buf = "\x1b[:" if e[1] == "[" else ""
 
     def write(self, s):
+        self.writes += 1
         s = self.decoder.decode(s)
         for i in s:
             if i not in UNPRINTABLE and not (self.buf or self.in_string):
@@ -581,6 +588,9 @@ class Terminal:
         return b
 
     def dumphtml(self):
+        if self.last_html and self.drawn == self.writes:
+            return IDEM
+        self.drawn = self.writes
         h = self.height
         w = self.width
         r = ""
@@ -622,7 +632,7 @@ class Terminal:
         r += flush()
         r = f'<?xml version="1.0" encoding="UTF-8"?><pre class="term">{r}</pre>'
         if self.last_html == r:
-            return '<?xml version="1.0"?><idem></idem>'
+            return IDEM
         self.last_html = r
         return r
 
