@@ -253,3 +253,7 @@ def test_ended_session_is_not_reused(server):
     screen = server.terminal("newer", " ")
     assert "intruder31" not in screen_text(screen), screen_text(screen)
     server.end_shell("newer")
+
+
+def test_deliberate_failure():
+    assert False, "checking that the required test check fails"
