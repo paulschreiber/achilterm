@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 from importlib import metadata
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import webob
@@ -56,8 +56,11 @@ except metadata.PackageNotFoundError:
     __version__ = "unknown"
 
 SESSION_LIMITS = range(1, 10000)
-# The largest request read, which holds much more than the page sends at once.
-MAX_REQUEST = 2**20
+# The largest request read: a page sends at most 65536 characters of keys at once,
+# each as at most 9 characters (%XX three times), and a few short fields.
+MAX_REQUEST = 65536 * 9 + 1024
+# The most fields in a request: the page sends 6.
+MAX_FIELDS = 16
 # The TCP ports the server can be given; 0 picks a free one.
 PORTS = range(65536)
 # Give up on a request after this many seconds of silence, whether or not any of
@@ -170,6 +173,24 @@ def number_argument(name, allowed):
     return argument_type(lambda text: whole_number(text, name, allowed))
 
 
+def form_fields(req):
+    """The fields of a request's form, read once, or ValueError if they aren't
+    what a page sends. Not req.POST, which keeps every field, however many there
+    are, and uses a lot of memory for them."""
+    fields = req.environ.get("achilterm.fields")
+    if fields is None:
+        # Only ASCII, as it is URL-encoded, and at most so many fields.
+        pairs = parse_qsl(
+            req.body.decode("ascii"),
+            keep_blank_values=True,
+            encoding="utf-8",
+            errors="replace",
+            max_num_fields=MAX_FIELDS,
+        )
+        fields = req.environ["achilterm.fields"] = dict(pairs)
+    return fields
+
+
 def requested_size(fields):
     """The size a page asks for a new terminal, or the usual size if that's
     missing or no terminal can have it."""
@@ -184,6 +205,9 @@ def requested_size(fields):
 
 class ThreadingWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
     daemon_threads = True
+    # Connections waiting to be accepted: a burst shouldn't be reset while the
+    # server is busy, and the most open at once is limited anyway.
+    request_queue_size = 128
 
     def __init__(self, *args, **kwargs):
         self.free = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -279,10 +303,12 @@ class AchilTerm:
         if req.content_length is None or not 0 <= req.content_length <= MAX_REQUEST:
             return refuse(413, "The request is too large, or doesn't give its size.")
         try:
-            fields = req.POST
+            fields = form_fields(req)
         except (DisconnectionError, TimeoutError):  # it ended early, or stopped
             # The page tries again after this status.
             return refuse(408, "The request was cut off.")
+        except ValueError:
+            return refuse(400, "The form isn't one the page sends. Reload the page.")
         # Only an empty session ID asks for a new terminal, not a missing one.
         if "s" not in fields:
             return refuse(400, "Missing session ID. Reload the page.")
@@ -302,7 +328,7 @@ class AchilTerm:
 
     def terminal(self, req):
         """Send a page's keys to its terminal, and return the screen."""
-        fields = req.POST
+        fields = form_fields(req)
         session = fields["s"]
         k = fields.get("k", "")
         if fields.get("x"):

@@ -17,6 +17,7 @@ import pytest
 import webob
 
 from achilterm.achilterm import (
+    MAX_FIELDS,
     MAX_REQUEST,
     AchilTerm,
     NoLogWSGIRequestHandler,
@@ -165,6 +166,26 @@ def test_sizes():
             response.decode_content()
             rows = screen_text(response.text).splitlines()
             assert (len(rows[0]), len(rows)) == expected, (fields, len(rows))
+
+
+def form_post(app, body):
+    """The response to a request with this body, as a page sends one."""
+    request = webob.Request.blank("/u", headers=PAGE_HEADERS, POST=body)
+    return request.get_response(app)
+
+
+def test_form_limits():
+    """The most a page sends at once is read, and no more fields or text of
+    another kind than it sends."""
+    with running_app("cat >/dev/null; sleep 30") as app:
+        # in the longest form, three percent-encoded bytes for each character
+        query = terminal_query(k="\u20ac" * 65536)
+        assert len(query) <= MAX_REQUEST
+        assert form_post(app, query).status_code == 200
+        fields = {f"f{i}": "" for i in range(MAX_FIELDS)}
+        assert form_post(app, terminal_query(**fields)).status_code == 400
+        # Not URL-encoded, so not ASCII
+        assert form_post(app, "s=\u20ac".encode()).status_code == 400
 
 
 def test_limits():
