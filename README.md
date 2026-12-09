@@ -261,7 +261,7 @@ The first release of ``achilterm-ng``.
    the address that connected
 
 -  The server serves at most 128 connections at once, and refuses a request
-   whose start line and headers add up to more than 72 kB, without a reply
+   whose start line and headers add up to more than 72 KiB, without a reply
 
 -  At most 10 terminals are open at once, and 3 for one client (see
    ``--max-sessions`` and ``--max-sessions-per-client``), and a

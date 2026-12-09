@@ -241,10 +241,16 @@ def test_connection_and_header_limits():
         assert wait_until(lambda: server.free._value == 2)
         assert ask(b"GET / HTTP/1.0\r\n\r\n")[:12] == b"HTTP/1.0 403"
 
-        # Up to a little over 72 kB is read, and answered.
-        for size in (30000, 70000):
-            headers = b"X-Long: " + b"a" * (size - 10) + b"\r\n"
-            assert ask(b"POST /u HTTP/1.0\r\n" + headers + b"\r\n")[:9] == b"HTTP/1.0 "
+        # Up to 72 kB altogether is read, and answered, in headers that are
+        # each under the limit for one.
+        for count in (1, 3):
+            headers = b"".join(
+                b"X-%d: %s\r\n" % (n, b"a" * 24000) for n in range(count)
+            )
+            reply = ask(b"POST /u HTTP/1.0\r\n" + headers + b"\r\n")
+            assert reply[:12] == b"HTTP/1.0 403", reply
+        headers = b"".join(b"X-%d: %s\r\n" % (n, b"a" * 25000) for n in range(3))
+        assert ask(b"POST /u HTTP/1.0\r\n" + headers + b"\r\n") == b""
         # A request with more headers than allowed is dropped without a reply.
         headers = b"".join(b"X-%d: %s\r\n" % (n, b"a" * 60000) for n in range(3))
         assert ask(b"POST /u HTTP/1.0\r\n" + headers + b"\r\n") == b""
