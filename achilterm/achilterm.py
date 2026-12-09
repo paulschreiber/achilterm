@@ -22,12 +22,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import argparse
 import contextlib
+import errno
 import gzip
 import io
 import ipaddress
 import os
 import re
 import signal
+import socket
 import socketserver
 import sys
 import threading
@@ -240,6 +242,54 @@ class ThreadingWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
         self.setup_environ()
+
+
+class IPv6ThreadingWSGIServer(ThreadingWSGIServer):
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        # Only IPv6, so that this doesn't ask for the IPv4 port as well.
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        super().server_bind()
+
+
+def make_servers(app, handler_class, port):
+    """Servers for the same port on 127.0.0.1 and, if there is IPv6, ::1, which
+    "localhost" also names. If another program listens on only one of them, a
+    client may be sent to that one in place of this server. A program that
+    already has ::1 stops this one starting, as it may be there to read what
+    people type; with port 0, another free port is chosen."""
+    for _ in range(20):
+        server = make_server(
+            "localhost",
+            port,
+            app,
+            handler_class=handler_class,
+            server_class=ThreadingWSGIServer,
+        )
+        try:
+            server6 = make_server(
+                "::1",
+                server.server_port,
+                app,
+                handler_class=handler_class,
+                server_class=IPv6ThreadingWSGIServer,
+            )
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                # There is no IPv6, or no ::1: nothing can be there instead.
+                return [server]
+            server.server_close()
+            if port:
+                sys.exit(
+                    f"Port {port} is already in use on ::1, where the program "
+                    "that has it may be getting what is meant for Achilterm."
+                )
+            continue
+        # One limit on connections for both.
+        server6.free = server.free
+        return [server, server6]
+    sys.exit("No free port.")
 
 
 class AchilTerm:
@@ -576,19 +626,16 @@ def main():
     )
 
     try:
-        # Closing the server before the terminals refuses requests made meanwhile.
-        with make_server(
-            "localhost",
-            args.port,
-            at,
-            handler_class=handler_class,
-            server_class=ThreadingWSGIServer,
-        ) as server:
+        # Closing the servers before the terminals refuses requests made meanwhile.
+        with contextlib.ExitStack() as stack:
+            servers = make_servers(at, handler_class, args.port)
+            for server in servers:
+                stack.enter_context(server)
 
             def announce():
                 # Written straight to standard output, so that it appears at once,
                 # even in a file. Being unable to write it mustn't stop the server.
-                address = f"Achilterm at http://localhost:{server.server_port}/\n"
+                address = f"Achilterm at http://localhost:{servers[0].server_port}/\n"
                 with contextlib.suppress(OSError):
                     os.write(1, address.encode())
 
@@ -598,10 +645,13 @@ def main():
 
             def stop():
                 signal.sigwait(stop_signals)
-                server.shutdown()
+                for server in servers:
+                    server.shutdown()
 
+            for server in servers[1:]:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
             threading.Thread(target=stop, daemon=True).start()
-            server.serve_forever()
+            servers[0].serve_forever()
     finally:
         at.multi.die()
         at.multi.thread.join()

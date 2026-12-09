@@ -30,6 +30,7 @@ from achilterm.achilterm import (
 from helpers import (
     COMMAND,
     app_expect,
+    buffered_environment,
     connection_refused,
     fetch,
     free_port,
@@ -78,6 +79,52 @@ def test_closed_streams():
         assert not any("couldn" in screen for screen in screens), screens
     finally:
         terminate(server)
+
+
+def can_use_ipv6():
+    """Whether this machine can listen on ::1."""
+    try:
+        with socket.socket(socket.AF_INET6) as sock:
+            sock.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
+
+
+needs_ipv6 = pytest.mark.skipif(not can_use_ipv6(), reason="no IPv6 on this machine")
+
+
+@needs_ipv6
+def test_both_loopbacks():
+    """Where "localhost" can mean ::1, nothing else can be listening there."""
+    server, port, _ = start_server()
+    try:
+        assert "Achilterm" in fetch(f"http://[::1]:{port}/")
+        assert "Achilterm" in fetch(f"http://127.0.0.1:{port}/")
+        with socket.socket(socket.AF_INET6) as other, pytest.raises(OSError):
+            other.bind(("::1", port))
+    finally:
+        errors = terminate(server)[1].decode()
+    assert "Traceback" not in errors, errors
+
+
+@needs_ipv6
+def test_taken_ipv6_port():
+    """A server doesn't start while another program has the port on ::1."""
+    with socket.socket(socket.AF_INET6) as other:
+        other.bind(("::1", 0))
+        port = other.getsockname()[1]
+        other.listen()
+        server = subprocess.run(
+            [COMMAND, f"--port={port}"],
+            check=False,
+            capture_output=True,
+            timeout=20,
+            env=buffered_environment(),
+        )
+    assert server.returncode != 0
+    assert f"Port {port} is already in use on ::1" in server.stderr.decode()
+    assert b"Traceback" not in server.stderr, server.stderr
 
 
 def test_announcement():
