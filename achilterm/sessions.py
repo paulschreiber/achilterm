@@ -1,5 +1,6 @@
 """Terminal sessions: a command running in a terminal, for each page."""
 
+import collections
 import contextlib
 import dataclasses
 import fcntl
@@ -30,8 +31,15 @@ IUTF8 = 0x4000 if sys.platform in ("linux", "darwin") else 0
 DEFAULT_TIMEOUT = 300
 MINIMUM_TIMEOUT = 90
 # How many terminals can be open at once. Each is a process, and anyone who can
-# reach the server can ask for one.
-DEFAULT_MAX_SESSIONS = 20
+# reach the server can ask for one. OpenSSH, which most terminals log in
+# through, drops logins in progress at random past 10 by default.
+DEFAULT_MAX_SESSIONS = 10
+# How many of them one client can have open, so that one can't take them all
+DEFAULT_MAX_PER_CLIENT = 3
+# How many terminals one client can start in this many seconds, so that opening
+# and ending them can't be used to flood the logins they lead to
+CLIENT_STARTS = 6
+CLIENT_WINDOW = 60
 # the most input kept for a command that isn't reading it
 MAX_INPUT = 4 * 2**20
 # Replies to a program's questions are dropped while more input than this waits
@@ -78,17 +86,26 @@ class Session:
     output: threading.Event = dataclasses.field(default_factory=threading.Event)
     # whether the screen kept after the command ended has been sent
     sent: bool = False
+    # who started it: an address, or empty if that's not known
+    client: str = ""
 
 
 class Multiplex:
     def __init__(
-        self, cmd=None, timeout=DEFAULT_TIMEOUT, max_sessions=DEFAULT_MAX_SESSIONS
+        self,
+        cmd=None,
+        timeout=DEFAULT_TIMEOUT,
+        max_sessions=DEFAULT_MAX_SESSIONS,
+        max_per_client=DEFAULT_MAX_PER_CLIENT,
     ):
         if not timeout > 0:  # also false for a NaN
             raise ValueError("timeout must be a positive number of seconds")
         self.cmd = cmd
         self.timeout = timeout
         self.max_sessions = max_sessions
+        self.max_per_client = max_per_client
+        # when each client started its latest terminals, within CLIENT_WINDOW
+        self.starts = {}
         # Sessions are keyed by an ID that the server chooses, too random to be
         # guessed or, unlike the kernel's file descriptors, to be used again.
         self.proc = {}
@@ -109,12 +126,20 @@ class Multiplex:
         self.thread.start()
 
     @synchronized
-    def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT):
+    def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT, client=""):
         """Start a terminal and return its session ID, or None while stopping."""
         if not self.alive:
             return None
         if len(self.proc) >= self.max_sessions:
             raise TooManySessions
+        now = time.monotonic()
+        starts = self.starts.setdefault(client, collections.deque())
+        while starts and now - starts[0] > CLIENT_WINDOW:
+            starts.popleft()
+        open_now = sum(proc.client == client for proc in self.proc.values())
+        if len(starts) >= CLIENT_STARTS or open_now >= self.max_per_client:
+            raise TooManySessions
+        starts.append(now)
         key = secrets.token_hex(16)
         term = Terminal(w, h)
         # Hold signals back while forking, so that the child handles none as this
@@ -127,7 +152,7 @@ class Multiplex:
                 if pid == 0:
                     self.exec_command(w, h)  # never returns
                 # Record the session first, so that its process gets cleaned up.
-                self.proc[key] = Session(fd, pid, term)
+                self.proc[key] = Session(fd, pid, term, client=client)
                 fcntl.fcntl(fd, fcntl.F_SETFL, os.O_NONBLOCK)
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
@@ -299,6 +324,11 @@ class Multiplex:
         for key, proc in list(self.last_screens.items()):
             if now - proc.seen > self.idle_limit(proc):
                 del self.last_screens[key]
+        self.starts = {
+            client: starts
+            for client, starts in self.starts.items()
+            if starts and now - starts[-1] <= CLIENT_WINDOW
+        }
 
     @synchronized
     def proc_read(self, key):

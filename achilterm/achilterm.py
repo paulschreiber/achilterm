@@ -40,6 +40,7 @@ import webob
 from webob.request import DisconnectionError
 
 from achilterm.sessions import (
+    DEFAULT_MAX_PER_CLIENT,
     DEFAULT_MAX_SESSIONS,
     DEFAULT_TIMEOUT,
     MINIMUM_TIMEOUT,
@@ -97,6 +98,13 @@ def allowed_host(value):
     ):
         raise ValueError(f"{value!r} isn't a host name")
     return name
+
+
+def client_address(req):
+    """Who is using a page: the last address a proxy added to X-Forwarded-For,
+    else the address that connected, which is the proxy's own if there is one."""
+    forwarded = req.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()
+    return (forwarded or req.remote_addr or "")[:64]
 
 
 def refuse(status, message, **headers):
@@ -172,6 +180,7 @@ class AchilTerm:
         timeout=DEFAULT_TIMEOUT,
         allow_hosts=(),
         max_sessions=DEFAULT_MAX_SESSIONS,
+        max_per_client=DEFAULT_MAX_PER_CLIENT,
     ):
         # These go into the page's script, so must be sizes it can be given.
         width = whole_number(width, "width", WIDTHS)
@@ -195,7 +204,8 @@ class AchilTerm:
         self.page = page % {"width": width, "height": height}
         self.hosts = LOCAL_HOSTS | {allowed_host(host) for host in allow_hosts}
         max_sessions = whole_number(max_sessions, "max_sessions", SESSION_LIMITS)
-        self.multi = Multiplex(cmd, timeout, max_sessions)
+        max_per_client = whole_number(max_per_client, "max_per_client", SESSION_LIMITS)
+        self.multi = Multiplex(cmd, timeout, max_sessions, max_per_client)
 
     def refusal(self, req, to_terminal):
         """The response to a request that mustn't be served, or None."""
@@ -248,13 +258,16 @@ class AchilTerm:
         if not session:
             # A page that names no session is new, and gets a terminal.
             try:
-                session = self.multi.create(*requested_size(req.POST))
+                session = self.multi.create(
+                    *requested_size(req.POST), client_address(req)
+                )
             except TooManySessions:
                 # The page shows this, and doesn't keep asking.
                 return refuse(
                     409,
-                    "Too many terminals are open. Exit one, or wait for closed "
-                    "ones to time out, then reload.",
+                    "Too many terminals are open or were started just now. Exit "
+                    "one, or wait a few minutes for closed ones to time out, then "
+                    "reload.",
                 )
             if session is None:
                 return refuse(503, "The server is stopping.")
@@ -417,6 +430,15 @@ def main():
         help="the most terminals open at once (default: %(default)s)",
     )
     parser.add_argument(
+        "--max-sessions-per-client",
+        type=argument_type(
+            lambda text: whole_number(text, "max-sessions-per-client", SESSION_LIMITS)
+        ),
+        default=DEFAULT_MAX_PER_CLIENT,
+        help="the most terminals open for one address, as a proxy reports it in "
+        "X-Forwarded-For (default: %(default)s)",
+    )
+    parser.add_argument(
         "--allow-host",
         type=argument_type(allowed_host),
         action="append",
@@ -450,6 +472,7 @@ def main():
         timeout=args.timeout,
         allow_hosts=args.allow_hosts,
         max_sessions=args.max_sessions,
+        max_per_client=args.max_sessions_per_client,
     )
 
     try:

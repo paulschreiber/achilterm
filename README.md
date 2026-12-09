@@ -198,9 +198,24 @@ To limit access to known networks, replace ``Require all granted`` with:
 
     Require ip 192.0.2.0/24
 
+Achilterm limits the terminals that one client can open (see
+``--max-sessions-per-client``), by the address that the proxy adds to
+``X-Forwarded-For``, as Apache does.
+
 Logins made through Achilterm reach SSH from ``localhost``, so tools that
 block addresses after failed logins, such as fail2ban, normally ignore them.
 Use strong passwords on every account that can log in over SSH.
+
+For the same reason, OpenSSH 9.8 and later counts every failed web login against
+``localhost``, and refuses further logins from it for some minutes after a few.
+To avoid that, add this to ``sshd_config``:
+
+    PerSourcePenaltyExemptList 127.0.0.1,::1
+
+Without a login at the proxy, anyone who can reach the site can open terminals
+and try passwords, so the limits keep one visitor from using them all, but not
+many visitors together. Give the terminal a host name of its own, not a path on
+a site that runs other applications.
 
 Changelog
 ---------
@@ -224,7 +239,8 @@ The first release of ``achilterm-ng``.
 
 -  Requests for host names other than localhost need ``--allow-host``
 
--  At most 20 terminals are open at once (see ``--max-sessions``), and a
+-  At most 10 terminals are open at once, and 3 for one client (see
+   ``--max-sessions`` and ``--max-sessions-per-client``), and a
    terminal whose page has gone is closed (see ``--timeout``)
 
 -  Unexpected or unusable command-line arguments are refused, and a value that
