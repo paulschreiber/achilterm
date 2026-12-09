@@ -107,22 +107,24 @@ def terminate(server):
 
 
 def start_server(*options):
-    port = free_port()
-    base = f"http://127.0.0.1:{port}/"
+    # The server picks a free port, which nothing else can then take first.
     server = subprocess.Popen(
-        [COMMAND, f"--port={port}", "--command=exec /bin/sh", *options],
+        [COMMAND, "--port=0", "--command=exec /bin/sh", *options],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=buffered_environment(),
     )
-    for attempt in range(50):
-        try:
-            fetch(base)
-            return server, port, base
-        except OSError:
-            time.sleep(0.1)
-    server.kill()
-    raise AssertionError("server did not start")
+    try:
+        announced = announced_address(server)
+        address = re.fullmatch("Achilterm at http://localhost:([0-9]+)/\n", announced)
+        assert address, announced
+        port = int(address[1])
+    except BaseException:
+        server.kill()
+        # to say why it didn't start
+        print(server.communicate()[1].decode(errors="replace"), file=sys.stderr)
+        raise
+    return server, port, f"http://127.0.0.1:{port}/"
 
 
 def post(app, session="", keys="", **extra):

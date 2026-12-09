@@ -11,6 +11,10 @@ updates:
 
   - package-ecosystem: "pre-commit"
     directory: "/"
+    # ESLint's version is both the hook's rev and one of its dependencies.
+    groups:
+      eslint:
+        patterns: ["*eslint*"]
     schedule:
       interval: "weekly"
       day: "sunday"

@@ -94,6 +94,9 @@ function loadPage({
 
   const document = {
     baseURI,
+    addEventListener: (type, listener) => {
+      listeners[`document ${type}`] = listener;
+    },
     getElementById: () => container,
     createElement: () => {
       const node = element();
@@ -179,6 +182,10 @@ function loadPage({
     },
     click() {
       listeners.mousedown(event());
+    },
+    // A click that reaches the document from an element.
+    clickOn(target) {
+      listeners["document click"](event({ target }));
     },
     leave() {
       const leaving = event();

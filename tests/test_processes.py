@@ -15,7 +15,6 @@ import pytest
 from achilterm.achilterm import STOP_SIGNALS
 from helpers import (
     COMMAND,
-    announced_address,
     app_screen,
     connection_refused,
     fetch,
@@ -152,8 +151,6 @@ def test_stop(stop, ignored_by_command):
         return fetch(f"{base}u", terminal_query(session, keys, f=1))
 
     try:
-        announced = announced_address(server)
-        assert announced == f"Achilterm at http://localhost:{port}/\n", announced
         show = functools.partial(send, new_session(f"{base}u"))
         screen = screen_text(wait_for_screen(show, "", "pid [0-9]+"))
         pid = int(re.search("pid ([0-9]+)", screen)[1])

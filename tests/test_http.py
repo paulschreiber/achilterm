@@ -279,6 +279,10 @@ def test_stalled_requests(caplog):
                         assert trickle(server) < limit * 6, "a trickle was waited for"
                     for sent in (b"POS", head, head + b"\r\ns="):
                         reset(server, sent)
+                except AssertionError as error:
+                    # which says what the server made of the request
+                    error.add_note(stderr.getvalue())
+                    raise
                 finally:
                     server.shutdown()
             errors = stderr.getvalue()
