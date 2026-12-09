@@ -335,7 +335,7 @@ class Pen(typing.NamedTuple):
 
 
 class Terminal:
-    def __init__(self, width=80, height=24):
+    def __init__(self, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT):
         self.width = width
         self.height = height
         # Output arrives in arbitrary chunks, which can split a character, and
@@ -343,79 +343,7 @@ class Terminal:
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         # replies due to the program, which a reset doesn't discard
         self.outbuf = ""
-        self.init()
         self.reset()
-
-    def init(self):
-        self.esc_seq = {
-            "\x08": self.esc_0x08,
-            "\x09": self.esc_0x09,
-            "\x0a": self.esc_0x0a,
-            "\x0b": self.esc_0x0a,
-            "\x0c": self.esc_0x0a,
-            "\x0d": self.esc_0x0d,
-            "\x0e": self.esc_shift,
-            "\x0f": self.esc_shift,
-            "\x1b)0": self.esc_g1,
-            "\x1b)B": self.esc_g1,
-            "\x1b)K": self.esc_g1,
-            "\x1b)U": self.esc_g1,
-            "\x1b[c": self.esc_da,
-            "\x1b[0c": self.esc_da,
-            "\x1b7": self.esc_save,
-            "\x1b8": self.esc_restore,
-            "\x1bD": self.esc_0x0a,
-            "\x1bE": self.esc_next_line,
-            "\x1bM": self.esc_ri,
-            "\x1bZ": self.esc_da,
-            "\x1bc": self.reset,
-        }
-        # Sequences matched by pattern, grouped by the character after ESC so
-        # that each is only tried on its own kind.
-        self.esc_re = {
-            "[": [
-                (
-                    r"\[(\??)([0-9;]*)([@ABCDEFGHJKLMPXacdefghlmnqrstu`])",
-                    self.csi_dispatch,
-                ),
-                # the Linux console's function keys, with a character after "[["
-                (r"\[\[.", self.esc_ignore),
-                # Any other, which ends at the first character from "@" on.
-                (r"\[(?!\[)[0-?]*[ -/]*[^\x00-?\x7f]", self.esc_ignore),
-            ],
-            "]": [
-                # a title or other such string, which is ignored
-                (r"\][0-9]", self.esc_string),
-                # setting a color of the palette, and anything else after ESC ]
-                (
-                    r"\]P(?:[0-9a-fA-F]{7}|[0-9a-fA-F]{0,6}[^0-9a-fA-F])",
-                    self.esc_ignore,
-                ),
-                (r"\][^0-9P]", self.esc_ignore),
-            ],
-        }
-        self.other_re = [
-            # choosing a character set
-            (r"[()][^ -/]", self.esc_ignore),
-            # other strings that are ignored
-            (r"[P_^]", self.esc_string),
-            # Any other, which ends at the first character from "0" on.
-            (r"[ -/]*[^\x00-/\x7f]", self.esc_ignore),
-        ]
-        for patterns in (*self.esc_re.values(), self.other_re):
-            patterns[:] = [(re.compile("\x1b" + k), v) for k, v in patterns]
-        # define csi sequences, starting with those that share a method
-        self.csi_seq = {
-            "@": self.csi_at,
-            "`": self.csi_G,
-            "a": self.csi_C,
-            "e": self.csi_B,
-            "f": self.csi_H,
-            "s": self.esc_save,
-            "u": self.esc_restore,
-        }
-        for i in [i[4] for i in dir(self) if i.startswith("csi_") and len(i) == 5]:
-            self.csi_seq[i] = getattr(self, "csi_" + i)
 
     def reset(self, s=""):
         self.scr = array.array("q", [BLANK]) * (self.width * self.height)
@@ -633,7 +561,7 @@ class Terminal:
     def csi_dispatch(self, seq, mo):
         # CSI sequences
         private, s, c = mo.groups()
-        f = self.csi_seq.get(c, None)
+        f = self.csi_seq.get(c)
         # A private one means something else, and none are handled. The console
         # ignores one with more than 16 numbers.
         if f and not private and s.count(";") < 16:
@@ -642,7 +570,7 @@ class Terminal:
             # For these, which count something, that is 1.
             if c in "@ABCDEFLMPae":
                 l[0] = l[0] or 1
-            handled = f(l)
+            handled = f(self, l)
             # Moving or editing cancels a wrap that was due.
             if c not in "chlmnrs" and handled is not False:
                 self.cl = 0
@@ -787,13 +715,13 @@ class Terminal:
     def escape(self):
         e = self.buf
         if e in self.esc_seq:
-            self.esc_seq[e](e)
+            self.esc_seq[e](self, e)
             self.buf = ""
         else:
             for r, f in self.esc_re.get(e[1:2], self.other_re):
                 mo = r.match(e)
                 if mo:
-                    f(e, mo)
+                    f(self, e, mo)
                     self.buf = ""
                     break
             else:
@@ -819,7 +747,7 @@ class Terminal:
                 # The usual control characters act even in the middle of a
                 # sequence, which then carries on.
                 if i in self.esc_seq:
-                    self.esc_seq[i](i)
+                    self.esc_seq[i](self, i)
                 elif i in ENDS_SEQUENCE:
                     self.buf = ""
             elif self.buf:
@@ -877,6 +805,91 @@ class Terminal:
             return '<?xml version="1.0"?><idem></idem>'
         self.last_html = r
         return r
+
+    # What each control character and fixed sequence does.
+    esc_seq: typing.ClassVar = {
+        "\x08": esc_0x08,
+        "\x09": esc_0x09,
+        "\x0a": esc_0x0a,
+        "\x0b": esc_0x0a,
+        "\x0c": esc_0x0a,
+        "\x0d": esc_0x0d,
+        "\x0e": esc_shift,
+        "\x0f": esc_shift,
+        "\x1b)0": esc_g1,
+        "\x1b)B": esc_g1,
+        "\x1b)K": esc_g1,
+        "\x1b)U": esc_g1,
+        "\x1b[c": esc_da,
+        "\x1b[0c": esc_da,
+        "\x1b7": esc_save,
+        "\x1b8": esc_restore,
+        "\x1bD": esc_0x0a,
+        "\x1bE": esc_next_line,
+        "\x1bM": esc_ri,
+        "\x1bZ": esc_da,
+        "\x1bc": reset,
+    }
+    # Sequences matched by pattern, grouped by the character after ESC so that
+    # each is only tried on its own kind.
+    esc_re: typing.ClassVar = {
+        "[": [
+            (
+                re.compile(r"\x1b\[(\??)([0-9;]*)([@ABCDEFGHJKLMPXacdefghlmnqrstu`])"),
+                csi_dispatch,
+            ),
+            # the Linux console's function keys, with a character after "[["
+            (re.compile(r"\x1b\[\[."), esc_ignore),
+            # Any other, which ends at the first character from "@" on.
+            (re.compile(r"\x1b\[(?!\[)[0-?]*[ -/]*[^\x00-?\x7f]"), esc_ignore),
+        ],
+        "]": [
+            # a title or other such string, which is ignored
+            (re.compile(r"\x1b\][0-9]"), esc_string),
+            # setting a color of the palette, and anything else after ESC ]
+            (
+                re.compile(r"\x1b\]P(?:[0-9a-fA-F]{7}|[0-9a-fA-F]{0,6}[^0-9a-fA-F])"),
+                esc_ignore,
+            ),
+            (re.compile(r"\x1b\][^0-9P]"), esc_ignore),
+        ],
+    }
+    other_re: typing.ClassVar = [
+        # choosing a character set
+        (re.compile(r"\x1b[()][^ -/]"), esc_ignore),
+        # other strings that are ignored
+        (re.compile(r"\x1b[P_^]"), esc_string),
+        # Any other, which ends at the first character from "0" on.
+        (re.compile(r"\x1b[ -/]*[^\x00-/\x7f]"), esc_ignore),
+    ]
+    # What each final character of a CSI sequence does.
+    csi_seq: typing.ClassVar = {
+        "@": csi_at,
+        "A": csi_A,
+        "B": csi_B,
+        "e": csi_B,
+        "C": csi_C,
+        "a": csi_C,
+        "D": csi_D,
+        "E": csi_E,
+        "F": csi_F,
+        "G": csi_G,
+        "`": csi_G,
+        "H": csi_H,
+        "f": csi_H,
+        "J": csi_J,
+        "K": csi_K,
+        "L": csi_L,
+        "M": csi_M,
+        "P": csi_P,
+        "X": csi_X,
+        "d": csi_d,
+        "m": csi_m,
+        "n": csi_n,
+        "r": csi_r,
+        "s": esc_save,
+        "u": esc_restore,
+    }
 
 
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
