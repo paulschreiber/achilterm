@@ -1,19 +1,18 @@
 Achilterm
 =========
 
-**Achilterm** is a lightweight **UTF-8** web based terminal.
+**Achilterm** is a lightweight **UTF-8** web-based terminal.
 
 ![Achilterm](https://raw.githubusercontent.com/paulschreiber/achilterm/main/img/achilterm.png)
 
-Achilterm is written in Python (and some AJAX javascript for client
-side).
+Achilterm is written in Python, with some AJAX JavaScript on the client
+side.
 
 Achilterm is **very simple to install**. It runs on Unix systems such as
 Linux and macOS (tested on both), with Python 3.11 or later and WebOb 1.8.11
 or later.
 
-Achilterm is initially forked from Ajaxterm which was inspired by
-Anyterm.
+Achilterm was forked from Ajaxterm, which was inspired by Anyterm.
 
 Achilterm was developed by Florent Gallaire <fgallaire@gmail.com>
 
@@ -29,7 +28,7 @@ package. See the [changelog](https://github.com/paulschreiber/achilterm/blob/mai
 
 Source and bug reports: <https://github.com/paulschreiber/achilterm>
 
-Download and Install
+Download and install
 --------------------
 
 To install the latest release from PyPI into its own virtual environment:
@@ -82,7 +81,7 @@ HTTPS, and read the security notes first:
 To change the code, see [CONTRIBUTING.md](https://github.com/paulschreiber/achilterm/blob/main/CONTRIBUTING.md). For what changed
 in each release, see [CHANGELOG.md](https://github.com/paulschreiber/achilterm/blob/main/CHANGELOG.md).
 
-Compared to anyterm
+Compared to Anyterm
 -------------------
 
 -  There are no partial updates: each reply is either the whole screen,
@@ -96,7 +95,7 @@ Compared to anyterm
 License
 -------
 
-Achilterm files are released under the GNU AGPLv3 or above license.
+Achilterm files are released under the GNU AGPL, version 3 or later.
 
 Achilterm codebase from Ajaxterm by Antony Lesuisse (email: al AT
 udev.org), License Public Domain.

@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "achilterm-ng"
 version = "0.30"
-description = "A lightweight UTF-8 web based terminal, forked from Achilterm"
+description = "A lightweight UTF-8 web-based terminal, forked from Achilterm"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"

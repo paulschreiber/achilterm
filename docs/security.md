@@ -15,7 +15,7 @@ Limits for each client
 Behind a proxy that adds an ``X-Forwarded-For`` address, as Apache does,
 Achilterm limits the terminals that one client can open (see
 ``--max-sessions-per-client``). A client is the last address that the proxy adds,
-or for IPv6, its network of 2**64 addresses. An IPv6 client is also counted with
+or for IPv6, its /64 network (2**64 addresses). An IPv6 client is also counted with
 the others in its /48, which may be more than its network: together they can have
 twice as many terminals open and start twice as many a minute, and four times as
 many requests in progress. A value that isn't an address, such as ``unknown``,
@@ -33,8 +33,8 @@ Settings for SSH
 ----------------
 
 As logins reach SSH from ``localhost``, OpenSSH 9.8 and later counts every
-failed web login against it, and refuses further logins from it for some minutes
-after a few. To avoid that, add this to ``sshd_config``:
+failed web login against ``localhost``, and refuses further logins from it for
+some minutes after a few. To avoid that, add this to ``sshd_config``:
 
     PerSourcePenaltyExemptList 127.0.0.1,::1
 
@@ -44,8 +44,8 @@ that connects to ``localhost``. Then only Achilterm's limits slow someone down:
 3 terminals at once and 6 starts a minute for each client, and 10 terminals in
 all. Each terminal allows a few password attempts, so someone with many
 addresses, as with IPv6 or a botnet, can still try many passwords. Without a login
-at the proxy, anyone who can reach the site can do this, so prefer to put one
-there, and limit who may log in over SSH from ``localhost``, for example in
+at the proxy, anyone who can reach the site can do this, so put one there if
+you can, and limit who may log in over SSH from ``localhost``, for example in
 ``sshd_config``:
 
     Match Address 127.0.0.1,::1
