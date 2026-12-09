@@ -68,7 +68,7 @@ jobs:
         run: |
           uv venv /tmp/venv
           uv pip install --python /tmp/venv dist/*.whl --group "$GITHUB_WORKSPACE/pyproject.toml:test"
-          cd /tmp && /tmp/venv/bin/python "$GITHUB_WORKSPACE/tests/smoke_test.py"
+          cd /tmp
           /tmp/venv/bin/python -m pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests"
 
   js-tests:

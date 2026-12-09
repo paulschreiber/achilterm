@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from importlib.metadata import version
 from unittest import mock
 
 import pytest
@@ -26,7 +27,6 @@ from helpers import (
     announced_address,
     app_screen,
     buffered_environment,
-    check_version,
     connection_refused,
     fetch,
     free_port,
@@ -260,4 +260,7 @@ def test_many_descriptors():
 
 
 def test_version():
-    check_version()
+    reported = subprocess.run(
+        [COMMAND, "--version"], capture_output=True, text=True, check=True
+    ).stdout
+    assert version("achilterm-ng") in reported, reported

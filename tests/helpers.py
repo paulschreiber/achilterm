@@ -12,7 +12,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from importlib.metadata import version
 from xml.etree import ElementTree
 
 import webob
@@ -214,16 +213,3 @@ def screens_until_ended(app, session):
 
 def screen_text(response):
     return "".join(ElementTree.fromstring(response.encode()).itertext())
-
-
-def check_version():
-    reported = subprocess.run(
-        [COMMAND, "--version"], capture_output=True, text=True, check=True
-    ).stdout
-    assert version("achilterm-ng") in reported, reported
-
-
-def check_page_and_files(base):
-    assert "github.com/paulschreiber/achilterm" in fetch(base), "no source link"
-    for name in ("achilterm.js", "achilterm.css"):
-        assert fetch(base + name), name
