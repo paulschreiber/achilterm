@@ -171,6 +171,13 @@ test("much typed at once is sent in pieces, without splitting a character", asyn
   assert.equal(page.next().fields.k, "\u{1f600}b");
 });
 
+test("input that the server refuses is reported as such", async () => {
+  const page = await loadPage().start();
+  page.type("a");
+  await page.next().reply(429, { body: "The command isn't reading its input." });
+  assert.equal(page.message, "The command isn't reading its input. The rest was dropped.");
+});
+
 test("pasted line breaks are sent as Enter", async () => {
   const clipboard = { readText: () => Promise.resolve("a\r\nb\n") };
   const page = await loadPage({ clipboard }).start();

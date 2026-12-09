@@ -210,7 +210,12 @@ achilterm.Terminal = function (id, width, height) {
       retrying = true;
       keybuf = "";
       sending = false;
-      debug(`Connection lost, retrying. Typing is ignored. Status:${status}`);
+      // With 429, the server explains why it didn't take the input.
+      debug(
+        status === 429 && text
+          ? `${text} The rest was dropped.`
+          : `Connection lost, retrying. Typing is ignored. Status:${status}`,
+      );
       // Without a session, each request starts a terminal: ask less often.
       timeout = window.setTimeout(update, params.get("s") ? 2000 : 10000);
     } else {
