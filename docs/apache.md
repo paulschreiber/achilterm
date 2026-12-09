@@ -29,6 +29,9 @@ treats any address ending in ``/u`` as a terminal request, whatever comes
 before it, so access limits on one location don't protect a terminal reached
 through another.
 
+The virtual host
+----------------
+
 Add this virtual host, using your own server name and certificate:
 
     <VirtualHost *:443>
@@ -54,6 +57,9 @@ Then check the configuration and reload Apache:
 
     $ sudo apache2ctl configtest
     $ sudo systemctl reload apache2
+
+Limits and headers
+------------------
 
 To limit access to known networks, replace ``Require all granted`` with:
 
