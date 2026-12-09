@@ -1,3 +1,4 @@
+import contextlib
 import email.message
 import io
 import re
@@ -43,6 +44,7 @@ from helpers import (
     status,
     terminal_query,
     terminate,
+    wait_until,
 )
 
 
@@ -423,6 +425,99 @@ def test_content_types():
         # The browser names the character set; other clients may not.
         for content_type in (form, f"{form};charset=UTF-8", f"{form}; charset=utf8"):
             assert post_status(content_type) == 200, content_type
+
+
+@contextlib.contextmanager
+def serving(app):
+    """The address of a server for the application, in the background."""
+    with make_server(
+        "127.0.0.1",
+        0,
+        app,
+        server_class=ThreadingWSGIServer,
+        handler_class=NoLogWSGIRequestHandler,
+    ) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+
+
+def test_requests_in_progress():
+    """One client behind a proxy can't use up the connections with requests that
+    stall, but others can still be served."""
+    waiting = (
+        b"POST /u HTTP/1.1\r\nHost: localhost\r\nX-Achilterm: 1\r\n"
+        b"Content-Type: application/x-www-form-urlencoded\r\n"
+        b"X-Forwarded-For: %s\r\nContent-Length: 100\r\n\r\ns="
+    )
+    complete = b"GET / HTTP/1.0\r\nHost: localhost\r\nX-Forwarded-For: %s\r\n\r\n"
+
+    def ask(server, sent):
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            link.sendall(sent)
+            return link.recv(100)[:12]
+
+    with (
+        mock.patch("achilterm.achilterm.MAX_CLIENT_REQUESTS", 2),
+        running_app("sleep 30") as app,
+        serving(app) as server,
+    ):
+        held = [socket.create_connection(server.server_address) for _ in range(2)]
+        try:
+            for link in held:
+                link.sendall(waiting % b"198.51.100.1")
+            assert wait_until(lambda: server.busy["198.51.100.1"] == 2)
+            assert ask(server, complete % b"198.51.100.1") == b"HTTP/1.0 503"
+            # Others, and clients with no proxy, are served.
+            assert ask(server, complete % b"198.51.100.2") == b"HTTP/1.0 200"
+            assert ask(server, b"GET / HTTP/1.0\r\n\r\n") == b"HTTP/1.0 403"
+        finally:
+            for link in held:
+                link.close()
+        # Closing them gives their places back.
+        assert wait_until(lambda: not server.busy), server.busy
+        assert ask(server, complete % b"198.51.100.1") == b"HTTP/1.0 200"
+
+
+def test_request_body_time():
+    """A body has time in proportion to its length, after the headers' time."""
+    head = (
+        b"POST /u HTTP/1.1\r\nHost: localhost\r\nX-Achilterm: 1\r\n"
+        b"Content-Type: application/x-www-form-urlencoded\r\n"
+        b"Content-Length: %d\r\n\r\n"
+    )
+
+    def ask(server, length, pause):
+        """The reply to a body of that length, sent in two parts."""
+        start = time.monotonic()
+        with socket.create_connection(server.server_address, timeout=10) as link:
+            link.sendall(head % length + b"s=")
+            time.sleep(pause)
+            try:
+                link.sendall(b"x" * (length - 2))
+            except OSError:
+                pass
+            reply = link.recv(100)[:12]
+        return reply, time.monotonic() - start
+
+    with (
+        mock.patch.object(RequestHandler, "timeout", 5),
+        mock.patch.object(RequestHandler, "deadline", 5),
+        mock.patch.object(RequestHandler, "head_deadline", 0.3),
+        mock.patch.object(RequestHandler, "body_rate", 100),
+        running_app("sleep 30") as app,
+        serving(app) as server,
+    ):
+        # 10 bytes get 0.4 s, so this is cut off, and long before the 5 s of
+        # silence that is allowed.
+        reply, seconds = ask(server, 10, 1)
+        assert reply == b"HTTP/1.0 408", reply
+        assert seconds < 2, seconds
+        # 300 bytes get 3.3 s, so this isn't.
+        reply, seconds = ask(server, 300, 1)
+        assert reply != b"HTTP/1.0 408", reply
 
 
 def test_stalled_requests(caplog):
