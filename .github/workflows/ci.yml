@@ -76,8 +76,9 @@ jobs:
         with:
           python-version: "3.14"
 
+  # Not for a release, which would wait for it before building.
   run-tests-macos-advisory:
-    if: ${{ vars.MACOS_BLOCKING != 'true' }}
+    if: ${{ vars.MACOS_BLOCKING != 'true' && github.event_name != 'release' }}
     continue-on-error: true
     runs-on: macos-latest
     steps:
@@ -104,17 +105,22 @@ jobs:
   # one always runs, and fails unless every test passed. The macOS job is skipped
   # only while it is advisory.
   test:
-    needs: [run-tests, run-tests-macos, js-tests]
+    needs: [lint, run-tests, run-tests-macos, js-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Check the test results
         env:
+          LINT: ${{ needs.lint.result }}
           PYTHON: ${{ needs.run-tests.result }}
           MACOS: ${{ needs.run-tests-macos.result }}
           JAVASCRIPT: ${{ needs.js-tests.result }}
           BLOCKING: ${{ vars.MACOS_BLOCKING }}
+        # Each check on a line of its own: the shell stops at the first that
+        # fails, but not for one that is only part of a list joined with "&&".
         run: |
-          echo "Python: $PYTHON, macOS: $MACOS, JavaScript: $JAVASCRIPT"
-          test "$PYTHON" = success && test "$JAVASCRIPT" = success
+          echo "Lint: $LINT, Python: $PYTHON, macOS: $MACOS, JavaScript: $JAVASCRIPT"
+          test "$LINT" = success
+          test "$PYTHON" = success
+          test "$JAVASCRIPT" = success
           if test "$BLOCKING" = true; then test "$MACOS" = success; fi
