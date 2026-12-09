@@ -10,6 +10,10 @@ Environment=PYTHONUNBUFFERED=1
 # Change this path if achilterm is installed elsewhere.
 ExecStart=/usr/local/bin/achilterm --port=8022
 Restart=on-failure
+# When stopping, signal Achilterm alone, which ends the terminals itself, and then
+# whatever is left. Signalling every terminal's ssh at once makes it exit with
+# status 255, as after wrong passwords, and the log would report a failed login.
+KillMode=mixed
 NoNewPrivileges=yes
 # Limits, so that a flood of connections or terminals can't use up the machine.
 LimitNOFILE=1024
