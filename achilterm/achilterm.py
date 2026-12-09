@@ -56,7 +56,6 @@ from urllib.parse import urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import webob
-from webob.dec import wsgify
 from webob.request import DisconnectionError
 
 try:
@@ -1373,8 +1372,10 @@ class AchilTerm:
             return refuse(400, "Missing session ID. Reload the page.")
         return None
 
-    @wsgify
-    def __call__(self, req):
+    def __call__(self, environ, start_response):
+        return self.respond(webob.Request(environ))(environ, start_response)
+
+    def respond(self, req):
         # Not req.path_info, which fails on a path that isn't UTF-8.
         path = req.environ.get("PATH_INFO", "")
         to_terminal = path.endswith("/u")
