@@ -223,7 +223,8 @@ and try passwords, so the limits keep one visitor from using them all, but not
 many visitors together. Give the terminal a host name of its own, not a path on
 a site that runs other applications.
 
-Achilterm logs the address that the proxy reports in ``X-Forwarded-For``. Other
+Achilterm logs the address that the proxy reports in ``X-Forwarded-For``, with
+the address that connected. Anyone on the machine can send that header. Other
 local users can't reach a terminal's page through the proxy, but they can reach
 the port itself, so on a machine shared with people you don't trust, don't leave
 the port unused while the service is stopped, and keep its firewall rules to
@@ -256,7 +257,8 @@ The first release of ``achilterm-ng``.
 
 -  Requests for host names other than localhost need ``--allow-host``
 
--  The log names the address that a proxy reports in ``X-Forwarded-For``
+-  The log names the address that a proxy reports in ``X-Forwarded-For``, and
+   the address that connected
 
 -  The server serves at most 128 connections at once, and refuses a request
    whose start line and headers add up to more than 64 kB
