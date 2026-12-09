@@ -35,11 +35,14 @@ dependencies = ["webob>=1.8.11"]
 dev = [
     "pre-commit==4.7.0",
     "ruff==0.17.6",
-    "twine==7.0.0",
     { include-group = "test" },
 ]
 test = [
     "pytest==9.2.0",
+]
+# for checking what is built before it is published
+release = [
+    "twine==7.0.0",
 ]
 
 [project.urls]
