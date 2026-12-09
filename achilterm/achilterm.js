@@ -107,7 +107,7 @@ achilterm.Terminal = function (id, width, height) {
   address.username = "";
   address.password = "";
 
-  // Sends fields to the server, saying that they come from its own page.
+  // Sends the body to the server.
   function post(body, options) {
     return fetch(address, {
       method: "POST",

@@ -88,7 +88,8 @@ def test_announcement():
         assert port, "no port"
         assert "Achilterm" in fetch(base)
     finally:
-        terminate(server)
+        errors = terminate(server)[1]
+    assert not errors, errors
 
     # Its output goes nowhere, or isn't being read and has no room.
     reader, writer = os.pipe()
