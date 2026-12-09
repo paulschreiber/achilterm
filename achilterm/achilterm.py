@@ -785,11 +785,12 @@ class Terminal:
             # A wide character's second half is shown along with its first.
             if c != SECOND_HALF:
                 bg, fg = divmod(colors, 256)
-                if i == cursor:
+                at_cursor = i == cursor
+                if at_cursor:
                     bg, fg = 1, 7
-                if (bg, fg, i == cursor) != (span_bg, span_fg, span_cursor):
+                if bg != span_bg or fg != span_fg or at_cursor != span_cursor:
                     r += flush()
-                    span_bg, span_fg, span_cursor = bg, fg, i == cursor
+                    span_bg, span_fg, span_cursor = bg, fg, at_cursor
                 text = chr(c) if c < FIRST_CLUSTER else self.cell_text(c)
                 if i % w < w - 1 and self.is_second_half(i + 1):
                     # a span of its own, two cells wide
