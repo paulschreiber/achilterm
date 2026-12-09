@@ -23,6 +23,7 @@ from achilterm.achilterm import (
     RequestHandler,
     ThreadingWSGIServer,
     forwarded_address,
+    forwarded_client,
     requested_size,
 )
 from achilterm.sessions import MAX_INPUT, REPLY_ROOM
@@ -249,6 +250,58 @@ def test_forwarded_address_forms():
         ("", ""),
     ):
         assert forwarded_address(value) == address, value
+
+
+def test_forwarded_client():
+    """What the limits count: addresses, networks of them, and the unreadable."""
+    for value, client in (
+        ("203.0.113.7", "203.0.113.7"),
+        ("203.0.113.9, [2001:db8:1:2:3:4:5:6]:443", "2001:db8:1:2::/64"),
+        ("2001:db8:1:2:ffff::1", "2001:db8:1:2::/64"),
+        ("2001:db8:1:3::1", "2001:db8:1:3::/64"),
+        ("::ffff:203.0.113.7", "203.0.113.7"),
+        # Not an address, so the same client as any other that isn't.
+        ("unknown", "?"),
+        ("fe80::1%eth0", "?"),
+        ("203.0.113.9, junk", "?"),
+        # No one, as for someone using the server directly.
+        ("", ""),
+        (" , ", ""),
+    ):
+        assert forwarded_client(value) == client, value
+    assert forwarded_address("fe80::1%eth0") == ""
+    assert forwarded_address("::ffff:203.0.113.7") == "203.0.113.7"
+
+
+def raw_post(port, headers):
+    """The status of a request for a new terminal, sent with these header lines."""
+    body = terminal_query()
+    head = (
+        "POST /u HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+        "X-Achilterm: 1\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+        f"Content-Length: {len(body)}\r\n{headers}\r\n"
+    )
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as connection:
+        connection.sendall(head.encode() + body)
+        reply = b""
+        while chunk := connection.recv(65536):
+            reply += chunk
+    return int(reply.split(b" ", 2)[1])
+
+
+def test_forwarded_header_names():
+    """A header whose name differs only in having underscores adds nothing."""
+    server, port, _ = start_server("--max-sessions-per-client=1")
+    try:
+        real = "X-Forwarded-For: 203.0.113.9, 198.51.100.1\r\n"
+        assert raw_post(port, real + "X_Forwarded_For: 198.51.100.77\r\n") == 200
+        for other in ("198.51.100.78", "garbage", ""):
+            headers = real + f"X_Forwarded_For: {other}\r\n"
+            assert raw_post(port, headers) == 409, other
+        assert raw_post(port, "X-Forwarded-For: 198.51.100.2\r\n") == 200
+    finally:
+        errors = terminate(server)[1].decode()
+    assert "Traceback" not in errors, errors
 
 
 def test_closing_a_session():

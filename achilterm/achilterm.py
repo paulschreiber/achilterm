@@ -120,9 +120,27 @@ def forwarded_address(value):
     elif last.count(":") == 1:  # 192.0.2.1:443
         last = last.partition(":")[0]
     try:
-        return str(ipaddress.ip_address(last))
+        address = ipaddress.ip_address(last)
     except ValueError:
         return ""
+    # A scope (fe80::1%eth0) can hold anything, and isn't who is using a page.
+    if getattr(address, "scope_id", None):
+        return ""
+    return str(getattr(address, "ipv4_mapped", None) or address)
+
+
+def forwarded_client(value):
+    """Who the limits count in place of an address: the address, or for IPv6, the
+    network of 2**64 addresses that one client is given, so that it can't start
+    from a new address each time. Empty for no one, but a value that isn't an
+    address stands for a client of its own, which is the same for them all, and so
+    is no way to avoid the limits."""
+    address = forwarded_address(value)
+    if not address:
+        return "?" if value.strip(" ,") else ""
+    if ":" in address:
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return address
 
 
 def refuse(status, message, **headers):
@@ -314,7 +332,7 @@ class AchilTerm:
             try:
                 session = self.multi.create(
                     *requested_size(fields),
-                    client=forwarded_address(req.headers.get("X-Forwarded-For", "")),
+                    client=forwarded_client(req.headers.get("X-Forwarded-For", "")),
                 )
             except TooManySessions as error:
                 # The page shows this, and doesn't keep asking.
@@ -389,6 +407,25 @@ class RequestHandler(WSGIRequestHandler):
     # its thread waiting.
     timeout = REQUEST_TIMEOUT
     deadline = REQUEST_DEADLINE
+
+    def get_environ(self):
+        environ = super().get_environ()
+        # wsgiref gives X_Forwarded_For and X-Forwarded-For the same name and joins
+        # their values, so that a client can add to what a proxy reports, and a
+        # proxy may pass on a name with underscores, which others drop. Leave out
+        # the ones with underscores.
+        names = set(self.headers)
+        affected = {
+            "HTTP_" + name.replace("-", "_").upper() for name in names if "_" in name
+        }
+        for key in affected:
+            environ.pop(key, None)
+        # What the others say, without them
+        for name in names:
+            key = "HTTP_" + name.replace("-", "_").upper()
+            if "_" not in name and key in affected:
+                environ[key] = ",".join(self.headers.get_all(name))
+        return environ
 
     def setup(self):
         super().setup()
