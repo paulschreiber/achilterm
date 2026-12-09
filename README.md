@@ -132,7 +132,10 @@ Create the user, install the unit and start it:
 The unit limits the service's files, processes, memory and access to the
 system, which the default command, ``ssh``, doesn't need more than. If you use
 ``-c`` with a command that needs more, or run as root with ``/bin/login``, relax
-``ProtectSystem``, ``ProtectHome`` or ``CapabilityBoundingSet`` in the unit.
+``ProtectSystem``, ``ProtectHome``, ``CapabilityBoundingSet``, ``PrivateDevices``
+or the ``SystemCallFilter`` lines in the unit. It was tried with a login through
+``ssh`` (as ``systemd-run --user`` does, which can't apply ``IPAddressDeny``, so
+the commented-out lines for it are untried).
 
 The unit expects ``/usr/local/bin/achilterm``. If yours is elsewhere, change
 ``ExecStart``. To see errors:
