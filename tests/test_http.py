@@ -168,7 +168,7 @@ def test_sizes():
 def test_limits():
     """Only so many terminals are opened, and only so large a request is read."""
     with running_app("sleep 30", max_sessions=2) as app:
-        new_app_session(app)
+        session = new_app_session(app)
         new_app_session(app)
         response = post(app)
         assert response.status_code == 409, response.status
@@ -178,12 +178,24 @@ def test_limits():
         response = post(app, k="x" * MAX_REQUEST)
         assert response.status_code == 413, response.status
 
-        # Input that nothing reads isn't kept without limit.
-        session = next(iter(app.multi.proc))
+        # Input that nothing reads isn't kept without limit, and the page is told.
         with mock.patch("os.write", side_effect=BlockingIOError):
-            for _ in range(3):
-                app.multi.proc_write(session, "x" * (MAX_INPUT // 2))
-        assert len(app.multi.proc[session]["input"]) == MAX_INPUT
+            assert app.multi.proc_write(session, "x" * (MAX_INPUT - 1))
+            response = post(app, session, "xx")
+            assert response.status_code == 429, response.status
+        assert len(app.multi.proc[session]["input"]) == MAX_INPUT - 1
+
+        # Only so many ended terminals' screens are kept, the latest ones.
+        with app.multi.lock:
+            keys = list(app.multi.proc)
+            for key in keys:
+                app.multi.proc_close(key, keep_screen=True)
+            assert list(app.multi.last_screens) == keys
+        app.multi.max_sessions = 1
+        session = new_app_session(app)
+        with app.multi.lock:
+            app.multi.proc_close(session, keep_screen=True)
+            assert list(app.multi.last_screens) == [session]
 
     with pytest.raises(ValueError, match="max_sessions must be"):
         AchilTerm(max_sessions=0)
