@@ -33,7 +33,7 @@ from helpers import (
 
 def test_processes():
     """Closed terminals leave no processes behind, even ones that won't end."""
-    with mock.patch("achilterm.achilterm.KILL_DELAY", 1):
+    with mock.patch("achilterm.sessions.KILL_DELAY", 1):
         check_cleanup()
 
 
