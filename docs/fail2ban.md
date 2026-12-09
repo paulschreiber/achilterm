@@ -20,12 +20,13 @@ Samples to copy
 
 -  [fail2ban/filter.d/achilterm.conf](../fail2ban/filter.d/achilterm.conf), the
    filter, for ``/etc/fail2ban/filter.d/``. It matches only the first kind of
-   line, and only when it took less than 1000 s: a failed login is quick.
+   line, and only if the terminal lasted less than 1000 s: a failed login is
+   quick.
 
 -  [fail2ban/jail.d/achilterm.local](../fail2ban/jail.d/achilterm.local), a jail
    that reads the journal of the service that runs Achilterm, for
    ``/etc/fail2ban/jail.d/``. It bans an address for a day after 3 failed
-   terminals in 10 minutes, for longer each time it comes back.
+   terminals in 10 minutes, and for longer each time it comes back.
 
 -  [logcheck/achilterm](../logcheck/achilterm), for
    ``/etc/logcheck/ignore.d.server/``, if you use logcheck. It hides the lines
@@ -51,7 +52,7 @@ What it catches
 ---------------
 
 Each terminal allows a few password attempts, so 3 failed terminals are about 9
-guesses. This catches only those who leave ``ssh`` to give up. Someone who closes
+guesses. This catches only those who let ``ssh`` give up. Someone who closes
 the page after each guess is never blocked, and is limited only by the 6
 terminals a minute (see the [security notes](security.md)). A rule for
 ``Terminal for <HOST> was closed after``, with a larger ``maxretry``, counts those
@@ -63,7 +64,7 @@ The log names the full IPv6 address, but the limits in the
 use a different address for each terminal, and then no address reaches
 ``maxretry``.
 
-The status is also 255 when ssh can't reach the server or the connection is lost,
+The status is also 255 when ``ssh`` can't reach the server or the connection is lost,
 and when someone who logged in ends their session with ``exit 255``, which blocks
 only themselves. With ``--command``, the status is the command's own. As the
 address comes from ``X-Forwarded-For``, anyone on the machine can name another

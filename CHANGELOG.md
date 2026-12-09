@@ -44,7 +44,7 @@ The first release of ``achilterm-ng``.
    ``--timeout``). A client behind a proxy is the last address in
    ``X-Forwarded-For``, or for IPv6, its /64, and the others in its /48 count
    towards twice these limits. A request past the limits for requests in
-   progress gets a 503, which the page tries again
+   progress gets a 503, which the page retries
 
 -  The server listens on ``127.0.0.1`` and, if the machine has IPv6, ``::1``,
    and doesn't start if another program has the port on ``::1``: point a proxy
@@ -126,7 +126,6 @@ The first release of ``achilterm-ng``.
 -  Serve requests on threads, and fix crashes, hangs and leftover processes
    when sessions end or Achilterm stops
 
--  Add a systemd unit, a ``robots.txt`` and an up-to-date Apache example, move
-   to ``pyproject.toml`` and move the project to GitHub, and move the guides
-   from the README to ``docs``, with a filter, a jail and a logcheck rule for
-   fail2ban to copy
+-  Add a systemd unit, a ``robots.txt``, an up-to-date Apache example, guides in
+   ``docs`` and a filter, a jail and a logcheck rule for fail2ban to copy; move
+   to ``pyproject.toml`` and move the project to GitHub
