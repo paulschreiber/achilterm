@@ -216,6 +216,23 @@ def started_by(app, client):
     return request.get_response(app)
 
 
+def test_logged_address():
+    """The log names the client that a proxy reports, and only an address."""
+    handler = RequestHandler.__new__(RequestHandler)
+    handler.client_address = ("127.0.0.1", 5)
+    for forwarded, logged in (
+        ("", "127.0.0.1"),
+        ("198.51.100.7", "198.51.100.7"),
+        ("203.0.113.9, 2001:db8::1", "2001:db8::1"),
+        ("198.51.100.7\x1b[2J evil", "198.51.100.72e"),
+        ("<script>", "c"),
+    ):
+        handler.headers = {"X-Forwarded-For": forwarded}
+        assert handler.address_string() == logged, forwarded
+    del handler.headers
+    assert handler.address_string() == "127.0.0.1"
+
+
 def test_per_client_limits():
     """One client can't take every terminal, or start them in a flood."""
     # The address that counts is the last one the proxy added, not one sent by
