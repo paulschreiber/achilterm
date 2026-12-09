@@ -193,7 +193,7 @@ def test_embedding():
                 app.multi.create()
             # The terminal is recorded all the same, to be closed with the others.
             assert wait_until(
-                lambda: [proc["pid"] for proc in app.multi.proc.values()] == children
+                lambda: [proc.pid for proc in app.multi.proc.values()] == children
             ), (app.multi.proc, children)
         assert wait_until(lambda: is_collected(children[0])), children
     finally:
@@ -252,7 +252,7 @@ def test_many_descriptors():
         with running_app('read line; echo "got $line"; sleep 30') as app:
             send = functools.partial(app_screen, app, new_app_session(app))
             wait_for_screen(send, "input\r", "got input")
-            assert min(proc["fd"] for proc in app.multi.proc.values()) >= 1024
+            assert min(proc.fd for proc in app.multi.proc.values()) >= 1024
     finally:
         for fd in filler:
             os.close(fd)
