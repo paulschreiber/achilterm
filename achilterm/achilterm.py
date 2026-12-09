@@ -35,7 +35,6 @@ import gzip
 import html
 import io
 import logging
-import mimetypes
 import numbers
 import os
 import pty
@@ -57,6 +56,7 @@ from urllib.parse import urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import webob
+from webob.dec import wsgify
 from webob.request import DisconnectionError
 
 try:
@@ -1328,15 +1328,16 @@ class AchilTerm:
                 return f.read()
 
         # The files served by name, and the page, which any other name gets.
-        self.files = {}
-        for name in ("achilterm.css", "achilterm.js", "robots.txt"):
-            self.files[name] = read(os.path.join(directory, name))
+        self.files = {
+            name: (content_type, read(os.path.join(directory, name)))
+            for name, content_type in (
+                ("achilterm.css", "text/css"),
+                ("achilterm.js", "text/javascript"),
+                ("robots.txt", "text/plain"),
+            )
+        }
         page = read(index_file or os.path.join(directory, "achilterm.html"))
         self.page = page % {"width": width, "height": height}
-        self.mime = mimetypes.types_map.copy()
-        self.mime[".html"] = "text/html; charset=UTF-8"
-        # Older Pythons map .js to a type that WebOb won't write text to.
-        self.mime[".js"] = "text/javascript; charset=UTF-8"
         self.hosts = LOCAL_HOSTS | {allowed_host(host) for host in allow_hosts}
         self.multi = Multiplex(cmd, timeout, max_sessions)
 
@@ -1372,73 +1373,67 @@ class AchilTerm:
             return refuse(400, "Missing session ID. Reload the page.")
         return None
 
-    def __call__(self, environ, start_response):
-        req = webob.Request(environ)
+    @wsgify
+    def __call__(self, req):
+        # Not req.path_info, which fails on a path that isn't UTF-8.
         path = req.environ.get("PATH_INFO", "")
         to_terminal = path.endswith("/u")
         refused = self.refusal(req, to_terminal)
         if refused:
-            return refused(environ, start_response)
-        res = webob.Response()
-        if to_terminal:
-            session = req.POST["s"]
-            k = req.POST.get("k", "")
-            c = req.POST.get("c", "")
-            if not session:
-                # A page that names no session is new, and gets a terminal.
-                try:
-                    session = self.multi.create(*requested_size(req.POST))
-                except TooManySessions:
-                    # The page shows this, and doesn't keep asking.
-                    refused = refuse(
-                        409,
-                        "Too many terminals are open. Exit one, or wait for closed "
-                        "ones to time out, then reload.",
-                    )
-                    return refused(environ, start_response)
-                if session is None:
-                    refused = refuse(503, "The server is stopping.")
-                    return refused(environ, start_response)
-            if k and not self.multi.send_keys(session, k):
-                # The page then drops the rest of what it has, rather than send
-                # input with a part missing, and says that some may be lost.
-                refused = refuse(429, "The command isn't reading its input.")
-                return refused(environ, start_response)
-            time.sleep(0.002)  # for the rest of the output
-            # A page that lost a response asks for the whole screen again.
-            dump = self.multi.dump(session, c, bool(req.POST.get("f")))
-            if dump is False:
-                # Don't start another terminal in its place: the person may go on
-                # typing as if it were the one that ended.
-                reason = self.multi.close_reasons.get(session)
-                ended = " ".join(
-                    filter(None, ["This terminal session has ended", reason])
+            return refused
+        return self.terminal(req) if to_terminal else self.file(os.path.basename(path))
+
+    def terminal(self, req):
+        """Send a page's keys to its terminal, and return the screen."""
+        session = req.POST["s"]
+        k = req.POST.get("k", "")
+        c = req.POST.get("c", "")
+        if not session:
+            # A page that names no session is new, and gets a terminal.
+            try:
+                session = self.multi.create(*requested_size(req.POST))
+            except TooManySessions:
+                # The page shows this, and doesn't keep asking.
+                return refuse(
+                    409,
+                    "Too many terminals are open. Exit one, or wait for closed "
+                    "ones to time out, then reload.",
                 )
-                refused = refuse(410, f"{ended}. Reload the page to start a new one.")
-                return refused(environ, start_response)
-            res.content_type = "text/xml"
-            res.headers["X-Achilterm-Session"] = session
-            res.content_encoding = "gzip"
-            res.write(gzip.compress(dump.encode("utf-8")))
+            if session is None:
+                return refuse(503, "The server is stopping.")
+        if k and not self.multi.send_keys(session, k):
+            # The page then drops the rest of what it has, rather than send
+            # input with a part missing, and says that some may be lost.
+            return refuse(429, "The command isn't reading its input.")
+        time.sleep(0.002)  # for the rest of the output
+        # A page that lost a response asks for the whole screen again.
+        dump = self.multi.dump(session, c, bool(req.POST.get("f")))
+        if dump is False:
+            # Don't start another terminal in its place: the person may go on
+            # typing as if it were the one that ended.
+            reason = self.multi.close_reasons.get(session)
+            ended = " ".join(filter(None, ["This terminal session has ended", reason]))
+            return refuse(410, f"{ended}. Reload the page to start a new one.")
+        res = webob.Response(content_type="text/xml", content_encoding="gzip")
+        res.headers["X-Achilterm-Session"] = session
+        res.body = gzip.compress(dump.encode("utf-8"))
+        return res
+
+    def file(self, name):
+        """The file of this name, or else the page."""
+        if name in self.files:
+            content_type, text = self.files[name]
+        elif name.lower().endswith((".js", ".css")):
+            # The page in its place would be taken for a script or style sheet.
+            return refuse(404, "No such file.")
         else:
-            # Another website mustn't show the terminal inside its own page, where
-            # it could trick someone into typing into it.
-            res.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
-            res.headers["X-Frame-Options"] = "SAMEORIGIN"
-            n = os.path.basename(path)
-            if n in self.files:
-                res.content_type = self.mime.get(
-                    os.path.splitext(n)[1].lower(), "application/octet-stream"
-                )
-                res.write(self.files[n])
-            elif n.lower().endswith((".js", ".css")):
-                # The page in its place would be taken for a script or style sheet.
-                refused = refuse(404, "No such file.")
-                return refused(environ, start_response)
-            else:
-                res.content_type = "text/html; charset=UTF-8"
-                res.write(self.page)
-        return res(environ, start_response)
+            content_type, text = "text/html", self.page
+        res = webob.Response(text=text, content_type=content_type, charset="UTF-8")
+        # Another website mustn't show the terminal inside its own page, where
+        # it could trick someone into typing into it.
+        res.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        res.headers["X-Frame-Options"] = "SAMEORIGIN"
+        return res
 
 
 class RequestReader(io.RawIOBase):
