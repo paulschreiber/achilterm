@@ -129,6 +129,11 @@ Create the user, install the unit and start it:
     $ sudo systemctl daemon-reload
     $ sudo systemctl enable --now achilterm
 
+The unit signals only Achilterm when it stops (``KillMode=mixed``), and
+Achilterm ends the terminals itself. If you change that, every ``ssh`` is
+signalled at once and exits with status 255, which the log reports as a failed
+login (see fail2ban below).
+
 The unit limits the service's files, processes, memory and access to the
 system, which the default command, ``ssh``, doesn't need more than. If you use
 ``-c`` with a command that needs more, or run as root with ``/bin/login``, relax
