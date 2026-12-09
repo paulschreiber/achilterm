@@ -162,6 +162,8 @@ Commandline usage
       -H, --height HEIGHT   set the height, from 3 to 99 (default: 25)
       --timeout TIMEOUT     close a terminal not shown by a browser for this many
                             seconds (default: 300, at least 90)
+      --max-sessions MAX_SESSIONS
+                            the most terminals open at once (default: 20)
       --allow-host NAME     also accept requests for this host name; repeat for
                             more (default: only localhost, 127.0.0.1 and ::1)
 
@@ -169,7 +171,10 @@ Apache configuration example
 ----------------------------
 
 Anyone who can reach Achilterm can try to log in, so put it behind HTTPS and
-consider restricting who can reach it. This Apache 2.4 example serves it at
+consider restricting who can reach it. **With ``-c``, there is no login:**
+anyone who can reach Achilterm, including other users of the same machine, can
+use the command, so only use it with a command that asks who they are or is
+safe for anyone. This Apache 2.4 example serves it at
 ``https://terminal.example.com/achilterm/``.
 
 Enable the modules it needs (on Debian or Ubuntu):
@@ -233,6 +238,9 @@ Changelog
 ### 0.30 (December 2026)
 
 -  Publish as ``achilterm-ng``
+
+-  Open at most 20 terminals at once (see ``--max-sessions``), and limit the
+   size of a request and the input kept for a command that isn't reading it
 
 -  The terminal page needs a browser that supports
    [Baseline widely available](https://web.dev/baseline) features

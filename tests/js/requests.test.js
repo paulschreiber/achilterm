@@ -160,6 +160,17 @@ test("the options leave the lost connection message", async () => {
   assert.equal(page.message, message);
 });
 
+test("much typed at once is sent in pieces, without splitting a character", async () => {
+  const page = await loadPage().start();
+  const text = `${"a".repeat(65535)}\u{1f600}b`;
+  page.type(text);
+  const first = page.next();
+  assert.equal(first.fields.k, "a".repeat(65535));
+  await first.reply(200, { session: "abc", body: "<idem></idem>" });
+  assert.deepEqual(page.delays, [1]);
+  assert.equal(page.next().fields.k, "\u{1f600}b");
+});
+
 test("pasted line breaks are sent as Enter", async () => {
   const clipboard = { readText: () => Promise.resolve("a\r\nb\n") };
   const page = await loadPage({ clipboard }).start();
