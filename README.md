@@ -221,16 +221,30 @@ To avoid that, add this to ``sshd_config``:
 
     PerSourcePenaltyExemptList 127.0.0.1,::1
 
-Without a login at the proxy, anyone who can reach the site can open terminals
-and try passwords, so the limits keep one visitor from using them all, but not
-many visitors together. Give the terminal a host name of its own, not a path on
-a site that runs other applications.
+That also turns off OpenSSH's own protection against guessed passwords for every
+login that comes through Achilterm, and for every other program on the machine
+that connects to ``localhost``. Then only Achilterm's limits slow someone down:
+3 terminals at once and 6 starts a minute for each client, and 10 terminals in
+all. Each terminal allows a few password attempts, so someone with many
+addresses, as with IPv6 or a botnet, can still try many passwords. Without a login
+at the proxy, anyone who can reach the site can do this, so prefer to put one
+there, and limit who may log in over SSH from ``localhost``, for example in
+``sshd_config``:
+
+    Match Address 127.0.0.1,::1
+        AllowUsers alice bob
+        PermitRootLogin no
+
+Give the terminal a host name of its own, not a path on a site that runs other
+applications.
 
 Achilterm logs the address that the proxy reports in ``X-Forwarded-For``, with
-the address that connected. Anyone on the machine can send that header. Other
-local users can't reach a terminal's page through the proxy, but they can reach
-the port itself, so on a machine shared with people you don't trust, don't leave
-the port unused while the service is stopped, and keep its firewall rules to
+the address that connected. Anyone on the machine can reach the port itself and
+send that header, with any address in it, so a local user can use up the
+allowance of a client they name, or fill the log with other addresses. Local users
+can also reach a terminal's page through the proxy, unless you limit that, as in
+``Require ip`` above. On a machine shared with people you don't trust, don't
+leave the port unused while the service is stopped, and keep its firewall rules to
 local access only.
 
 Achilterm listens on both loopback addresses and won't start if another program
