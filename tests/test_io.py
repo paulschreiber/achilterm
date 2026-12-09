@@ -35,7 +35,7 @@ def test_prompt_output():
     # A reply to input waits for output that takes a moment to come. Allow much
     # longer than usual, so that a busy machine doesn't fail this.
     command = "stty -echo; printf ready; read x; sleep 0.2; echo answered; sleep 60"
-    patched = mock.patch("achilterm.achilterm.OUTPUT_WAIT", 5)
+    patched = mock.patch("achilterm.sessions.OUTPUT_WAIT", 5)
     with patched, running_app(command) as app:
         session = new_app_session(app)
         appears(app, session, "ready")

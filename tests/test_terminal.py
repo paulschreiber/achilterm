@@ -1,6 +1,6 @@
 import random
 
-from achilterm.achilterm import CLUSTER_LENGTH, Terminal, char_width
+from achilterm.terminal import CLUSTER_LENGTH, Terminal, char_width
 from helpers import screen_text
 
 

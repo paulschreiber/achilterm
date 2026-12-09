@@ -88,9 +88,10 @@ To run Achilterm after installation:
 
     $ achilterm
 
-To run Achilterm from the source (this needs WebOb):
+To run Achilterm from the source (this needs WebOb), in the directory that
+holds the ``achilterm`` directory:
 
-    $ ./achilterm/achilterm.py
+    $ python3 -m achilterm
 
 Then point your browser to this URL: ``http://localhost:8022/``
 

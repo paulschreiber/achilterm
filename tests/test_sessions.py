@@ -1,7 +1,7 @@
 import time
 from unittest import mock
 
-from achilterm.achilterm import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
+from achilterm.sessions import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
 from helpers import (
     is_running,
     new_app_session,
@@ -93,7 +93,7 @@ def test_output_fault(caplog):
             assert response.status_code == 410, response.status
             assert "server error" in response.text, response.text
             errors = [(record.name, record.exc_info[0]) for record in caplog.records]
-            assert errors == [("achilterm.achilterm", RuntimeError)], errors
+            assert errors == [("achilterm.sessions", RuntimeError)], errors
         assert post(app, other).status_code == 200
         assert app.multi.thread.is_alive()
 
@@ -197,7 +197,7 @@ def test_last_output(caplog):
         caplog.clear()
         response = post(app, session)
         names = [record.name for record in caplog.records]
-        assert "achilterm.achilterm" in names, "the error wasn't logged"
+        assert "achilterm.sessions" in names, "the error wasn't logged"
         assert response.status_code == 410, response.status
         assert "server error" in response.text, response.text
 
@@ -205,7 +205,7 @@ def test_last_output(caplog):
 def test_close_reasons():
     """Only so many ended sessions are remembered."""
     with running_app("sleep 30") as app:
-        with mock.patch("achilterm.achilterm.CLOSE_REASONS", 2):
+        with mock.patch("achilterm.sessions.CLOSE_REASONS", 2):
             for key in "abc":
                 app.multi.remember_reason(key, "because")
         assert list(app.multi.close_reasons) == ["b", "c"], app.multi.close_reasons

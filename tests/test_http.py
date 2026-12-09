@@ -16,15 +16,14 @@ import pytest
 import webob
 
 from achilterm.achilterm import (
-    MAX_INPUT,
     MAX_REQUEST,
-    REPLY_ROOM,
     AchilTerm,
     NoLogWSGIRequestHandler,
     RequestHandler,
     ThreadingWSGIServer,
     requested_size,
 )
+from achilterm.sessions import MAX_INPUT, REPLY_ROOM
 from helpers import (
     COMMAND,
     PAGE_HEADERS,
