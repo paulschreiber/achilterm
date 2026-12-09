@@ -15,9 +15,10 @@ NoNewPrivileges=yes
 LimitNOFILE=1024
 TasksMax=256
 MemoryMax=1G
-# Terminals log in through SSH, which runs outside this service, so little
-# access is needed. Remove ProtectHome and ProtectSystem if you use the -c option
-# for commands that need to read or write elsewhere.
+# The default command, ssh, needs no files of its own, because the SSH server
+# runs outside this service. Relax these if you use -c with a command that needs
+# to read or write elsewhere, or run as root with /bin/login, which needs
+# capabilities.
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
