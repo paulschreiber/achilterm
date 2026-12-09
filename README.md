@@ -263,10 +263,19 @@ and a jail that reads the journal of the service that runs Achilterm:
     [achilterm]
     enabled = true
     filter = achilterm
-    backend = systemd
+    backend = systemd[journalflags=0]
     journalmatch = _SYSTEMD_UNIT=achilterm.service
     maxretry = 3
     findtime = 10m
+
+``journalflags=0`` is needed when Achilterm runs as its own user, as in
+``achilterm.service``: journald keeps the output of services that run as a
+regular user in a separate file for that user, and fail2ban reads only the system
+files unless told otherwise. Without it the jail starts, but never sees a line.
+
+Behind a proxy or CDN, a ban on the server's firewall doesn't stop the address,
+as the connections come from the proxy. Add an action that blocks it at the proxy
+too, such as one of fail2ban's ``cloudflare`` actions.
 
 Each terminal allows a few password attempts, so 3 failed terminals are about 9
 guesses. This catches only those who leave ``ssh`` to give up. Someone who closes
