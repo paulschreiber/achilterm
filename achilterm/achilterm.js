@@ -6,6 +6,9 @@ achilterm.Terminal = function (id, width, height) {
   let timeout;
   // typed or pasted, and not yet sent
   let keybuf = "";
+  // The most characters sent at once, so that a large paste goes in pieces that
+  // the server accepts.
+  const piece = 65536;
   let sending = false;
   // something was typed or changed that the next request is to carry
   let pending = false;
@@ -151,14 +154,20 @@ achilterm.Terminal = function (id, width, height) {
     }
     sending = true;
     sled.className = "on";
-    params.set("k", keybuf);
+    let end = piece;
+    // Don't split a character that takes two code units.
+    if (/[\ud800-\udbff]/.test(keybuf.charAt(end - 1))) {
+      end--;
+    }
+    const keys = keybuf.slice(0, end);
+    params.set("k", keys);
     // Output usually follows input shortly, so wait only 100 ms after this reply,
     // even if the screen hasn't changed yet, which doubles this.
-    if (keybuf) {
+    if (keys) {
       rmax = 50;
     }
-    keybuf = "";
-    pending = false;
+    keybuf = keybuf.slice(end);
+    pending = keybuf !== "";
     // After a lost response, ask for the whole screen again.
     if (retrying) {
       params.set("f", 1);

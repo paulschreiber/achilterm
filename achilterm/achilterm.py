@@ -147,6 +147,14 @@ def char_width(c):
 # seconds. Browsers may slow a hidden tab's requests to one a minute, so shorter
 # timeouts than the minimum would close terminals that are still open.
 DEFAULT_TIMEOUT = 300
+# How many terminals can be open at once. Each is a process, and anyone who can
+# reach the server can ask for one.
+DEFAULT_MAX_SESSIONS = 20
+SESSION_LIMITS = range(1, 10000)
+# The largest request read, which holds much more than the page sends at once,
+# and the most input kept for a command that isn't reading it.
+MAX_REQUEST = 2**20
+MAX_INPUT = 4 * 2**20
 MINIMUM_TIMEOUT = 90
 # The TCP ports the server can be given; 0 picks a free one.
 PORTS = range(65536)
@@ -882,8 +890,14 @@ def synchronized(method):
     return locked
 
 
+class TooManySessions(Exception):
+    """As many terminals are open as are allowed."""
+
+
 class Multiplex:
-    def __init__(self, cmd=None, timeout=DEFAULT_TIMEOUT):
+    def __init__(
+        self, cmd=None, timeout=DEFAULT_TIMEOUT, max_sessions=DEFAULT_MAX_SESSIONS
+    ):
         # Checked now, as a wrong type would later stop all terminal output.
         number = isinstance(timeout, (numbers.Real, decimal.Decimal))
         # A NaN isn't equal to itself, and comparing a Decimal one fails.
@@ -891,6 +905,7 @@ class Multiplex:
             raise ValueError("timeout must be a positive number of seconds")
         self.cmd = cmd
         self.timeout = timeout
+        self.max_sessions = whole_number(max_sessions, "max_sessions", SESSION_LIMITS)
         # Sessions are keyed by an ID that the server chooses, too random to be
         # guessed or, unlike the kernel's file descriptors, to be used again.
         self.proc = {}
@@ -937,6 +952,8 @@ class Multiplex:
     def start_terminal(self, w, h):
         if not self.alive:
             return None
+        if len(self.proc) >= self.max_sessions:
+            raise TooManySessions
         key = secrets.token_hex(16)
         term = Terminal(w, h)
         # Hold signals back while forking, so that the child handles none as this
@@ -1162,7 +1179,10 @@ class Multiplex:
     @synchronized
     def proc_write(self, key, s):
         if key in self.proc:
-            self.proc[key]["input"] += s.encode("utf-8")
+            data = s.encode("utf-8")
+            # A command that has stopped reading mustn't fill the memory.
+            if len(self.proc[key]["input"]) + len(data) <= MAX_INPUT:
+                self.proc[key]["input"] += data
             self.proc_flush(key)
             if self.proc[key]["input"]:
                 self.wake()  # to wait for room for the rest
@@ -1272,6 +1292,7 @@ class AchilTerm:
         height=DEFAULT_HEIGHT,
         timeout=DEFAULT_TIMEOUT,
         allow_hosts=(),
+        max_sessions=DEFAULT_MAX_SESSIONS,
     ):
         # These go into the page's script, so must be sizes it can be given.
         width = whole_number(width, "width", WIDTHS)
@@ -1293,7 +1314,7 @@ class AchilTerm:
         # Older Pythons map .js to a type that WebOb won't write text to.
         self.mime[".js"] = "text/javascript; charset=UTF-8"
         self.hosts = LOCAL_HOSTS | {allowed_host(host) for host in allow_hosts}
-        self.multi = Multiplex(cmd, timeout)
+        self.multi = Multiplex(cmd, timeout, max_sessions)
 
     def refusal(self, req, to_terminal):
         """The response to a request that mustn't be served, or None."""
@@ -1314,6 +1335,9 @@ class AchilTerm:
         form = "application/x-www-form-urlencoded"
         if (req.content_type, req.charset) != (form, "UTF-8"):
             return refuse(415, "Send a URL-encoded UTF-8 form. Reload the page.")
+        # Checked before reading, which takes the whole body into memory.
+        if req.content_length is None or not 0 <= req.content_length <= MAX_REQUEST:
+            return refuse(413, "The request is too large, or doesn't give its size.")
         try:
             fields = req.POST
         except (DisconnectionError, TimeoutError):  # it ended early, or stopped
@@ -1338,7 +1362,14 @@ class AchilTerm:
             c = req.POST.get("c", "")
             if not session:
                 # A page that names no session is new, and gets a terminal.
-                session = self.multi.create(*requested_size(req.POST))
+                try:
+                    session = self.multi.create(*requested_size(req.POST))
+                except TooManySessions:
+                    # The page shows this, and doesn't keep asking.
+                    refused = refuse(
+                        409, "Too many terminals are open. Close one, then reload."
+                    )
+                    return refused(environ, start_response)
                 if session is None:
                     refused = refuse(503, "The server is stopping.")
                     return refused(environ, start_response)
@@ -1497,6 +1528,14 @@ def main():
         f"(default: %(default)s, at least {MINIMUM_TIMEOUT})",
     )
     parser.add_argument(
+        "--max-sessions",
+        type=argument_type(
+            lambda text: whole_number(text, "max-sessions", SESSION_LIMITS)
+        ),
+        default=DEFAULT_MAX_SESSIONS,
+        help="the most terminals open at once (default: %(default)s)",
+    )
+    parser.add_argument(
         "--allow-host",
         type=argument_type(allowed_host),
         action="append",
@@ -1529,6 +1568,7 @@ def main():
         height=args.height,
         timeout=args.timeout,
         allow_hosts=args.allow_hosts,
+        max_sessions=args.max_sessions,
     )
 
     try:

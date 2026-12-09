@@ -30,7 +30,8 @@ Set the TCP port (default: 8022).
 .TP
 \fB\-c\fR \fICMD\fR, \fB\-\-command\fR=\fICMD\fR
 Set the command to run (default: /bin/login when run as root, otherwise
-ssh localhost).
+ssh localhost). With this option there is no login: anyone who can reach
+Achilterm can use the command.
 .TP
 \fB\-l\fR, \fB\-\-log\fR
 Log requests to standard error (default: quiet).
@@ -50,6 +51,9 @@ Set the terminal height, from 3 to 99 (default: 25).
 Close a terminal when no browser has asked for its screen for this many seconds
 (default: 300, at least 90). A new terminal that has been asked for only once is
 closed after 90 seconds.
+.TP
+\fB\-\-max\-sessions\fR=\fIMAX_SESSIONS\fR
+The most terminals open at once (default: 20).
 .TP
 \fB\-\-allow\-host\fR=\fINAME\fR
 Also accept requests for this host name; repeat for more names. Only

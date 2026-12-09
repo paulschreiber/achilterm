@@ -16,6 +16,8 @@ import pytest
 import webob
 
 from achilterm.achilterm import (
+    MAX_INPUT,
+    MAX_REQUEST,
     AchilTerm,
     NoLogWSGIRequestHandler,
     RequestHandler,
@@ -28,6 +30,7 @@ from helpers import (
     check_page_and_files,
     exchange,
     fetch,
+    new_app_session,
     new_session,
     post,
     refusal,
@@ -99,6 +102,7 @@ def test_access():
         "--width=abc",
         "--width=2",
         "--height=100",
+        "--max-sessions=0",
         "--allow-host=[nonsense",
         "--allow-host=https://terminal.example.com",
         "--allow-host=*.example.com",
@@ -159,6 +163,30 @@ def test_sizes():
             response.decode_content()
             rows = screen_text(response.text).splitlines()
             assert (len(rows[0]), len(rows)) == expected, (fields, len(rows))
+
+
+def test_limits():
+    """Only so many terminals are opened, and only so large a request is read."""
+    with running_app("sleep 30", max_sessions=2) as app:
+        new_app_session(app)
+        new_app_session(app)
+        response = post(app)
+        assert response.status_code == 409, response.status
+        assert "Too many terminals" in response.text, response.text
+        assert len(app.multi.proc) == 2
+
+        response = post(app, k="x" * MAX_REQUEST)
+        assert response.status_code == 413, response.status
+
+        # Input that nothing reads isn't kept without limit.
+        session = next(iter(app.multi.proc))
+        with mock.patch("os.write", side_effect=BlockingIOError):
+            for _ in range(3):
+                app.multi.proc_write(session, "x" * (MAX_INPUT // 2))
+        assert len(app.multi.proc[session]["input"]) == MAX_INPUT
+
+    with pytest.raises(ValueError, match="max_sessions must be"):
+        AchilTerm(max_sessions=0)
 
 
 def test_content_types():
