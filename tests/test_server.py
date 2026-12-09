@@ -1,6 +1,5 @@
 import contextlib
 import fractions
-import functools
 import os
 import pty
 import re
@@ -30,15 +29,14 @@ from achilterm.achilterm import (
 )
 from helpers import (
     COMMAND,
-    announced_address,
-    app_screen,
-    buffered_environment,
+    app_expect,
     connection_refused,
     fetch,
     free_port,
     new_app_session,
     new_session,
     running_app,
+    start_server,
     terminal_query,
     terminate,
     wait_for_screen,
@@ -85,13 +83,10 @@ def test_closed_streams():
 def test_announcement():
     """A server says where it is, and runs even if it can't."""
     # Asked for any free port, it names the one it got.
-    server = subprocess.Popen(
-        [COMMAND, "--port=0"], stdout=subprocess.PIPE, env=buffered_environment()
-    )
+    server, port, base = start_server()
     try:
-        port = int(re.search("localhost:([0-9]+)/", announced_address(server))[1])
         assert port, "no port"
-        assert "Achilterm" in fetch(f"http://127.0.0.1:{port}/")
+        assert "Achilterm" in fetch(base)
     finally:
         terminate(server)
 
@@ -138,8 +133,8 @@ def test_embedding():
             response = webob.Request.blank("/").get_response(app)
             assert response.text == "own page 80", response.text
             # Commands start there too.
-            send = functools.partial(app_screen, app, new_app_session(app), f=1)
-            wait_for_screen(send, "", re.escape(os.path.basename(here)))
+            session = new_app_session(app)
+            app_expect(app, session, "", re.escape(os.path.basename(here)), f=1)
 
     # A missing script or style sheet isn't answered with the page.
     with running_app("sleep 30") as app:
@@ -276,8 +271,7 @@ def test_many_descriptors():
         while filler[-1] < 1024:
             filler.append(os.open(os.devnull, os.O_RDONLY))
         with running_app('read line; echo "got $line"; sleep 30') as app:
-            send = functools.partial(app_screen, app, new_app_session(app))
-            wait_for_screen(send, "input\r", "got input")
+            app_expect(app, new_app_session(app), "input\r", "got input")
             assert min(proc.fd for proc in app.multi.proc.values()) >= 1024
     finally:
         for fd in filler:
