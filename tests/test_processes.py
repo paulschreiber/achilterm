@@ -67,7 +67,7 @@ def check_cleanup():
     def start(app, mode):
         """A session, its process and that process's own child."""
         session = new_app_session(app)
-        pid = app.multi.proc[session]["pid"]
+        pid = app.multi.proc[session].pid
         send = functools.partial(app_screen, app, session)
         screen = wait_for_screen(send, mode + "\r", "child [0-9]+")
         child = int(re.search("child ([0-9]+)", screen_text(screen))[1])
@@ -84,7 +84,7 @@ def check_cleanup():
 
     with running_app(command) as app:
         session = new_app_session(app)
-        pid = app.multi.proc[session]["pid"]
+        pid = app.multi.proc[session].pid
         post(app, session, "exit\r")
         assert wait_until(functools.partial(is_collected, pid)), "exited"
 

@@ -183,15 +183,15 @@ def test_limits():
             assert app.multi.proc_write(session, "x" * (MAX_INPUT - 1))
             response = post(app, session, "xx")
             assert response.status_code == 429, response.status
-            assert len(app.multi.proc[session]["input"]) == MAX_INPUT - 1
+            assert len(app.multi.proc[session].input) == MAX_INPUT - 1
 
         # Replies to the program stop while much input waits.
         proc = app.multi.proc[session]
-        proc["input"][:] = b"x" * (REPLY_ROOM + 1)
+        proc.input[:] = b"x" * (REPLY_ROOM + 1)
         with mock.patch("os.write", side_effect=BlockingIOError):
             with mock.patch("os.read", return_value=b"\x1b[6n"):
                 app.multi.proc_read(session)
-            assert len(proc["input"]) == REPLY_ROOM + 1
+            assert len(proc.input) == REPLY_ROOM + 1
 
         # Only so many ended terminals' screens are kept, the latest ones.
         with app.multi.lock:

@@ -21,7 +21,7 @@ def test_expiry():
         sessions, pids = {}, {}
         for name in ("shown", "left"):
             sessions[name] = new_app_session(app)
-            pids[name] = app.multi.proc[sessions[name]]["pid"]
+            pids[name] = app.multi.proc[sessions[name]].pid
             assert post(app, sessions[name]).status_code == 200
         # A terminal closes once no page asks for it, even while it has output,
         # and stays open while one does.
@@ -49,7 +49,7 @@ def test_unused():
 
         def age(seconds):
             for proc in app.multi.proc.values():
-                proc["seen"] -= seconds
+                proc.seen -= seconds
             app.multi.expire()
 
         with app.multi.lock:
@@ -84,7 +84,7 @@ def test_output_fault(caplog):
         for method in ("write", "dumphtml"):
             session = new_app_session(app)
             caplog.clear()
-            setattr(app.multi.proc[session]["term"], method, fail)
+            setattr(app.multi.proc[session].term, method, fail)
             for attempt in range(50):
                 time.sleep(0.2)
                 response = post(app, session)
@@ -109,7 +109,7 @@ def test_end_of_output():
             with mock.patch("os.write", side_effect=OSError):
                 app.multi.proc_write(session, "x")
             assert session in app.multi.proc, "closed before its output was read"
-            assert not app.multi.proc[session]["input"]
+            assert not app.multi.proc[session].input
             # Having nothing to read yet isn't the end.
             with mock.patch("os.read", side_effect=BlockingIOError):
                 app.multi.proc_read(session)
@@ -149,13 +149,13 @@ def test_last_output(caplog):
         # has asked only once, and again each time it's sent.
         def time_left(session):
             proc = app.multi.last_screens[session]
-            return proc["seen"] + app.multi.idle_limit(proc) - time.monotonic()
+            return proc.seen + app.multi.idle_limit(proc) - time.monotonic()
 
         def about(limit, session):
             return limit - 10 < time_left(session) <= limit
 
         def age(sessions, seconds):
-            sessions[session]["seen"] -= seconds
+            sessions[session].seen -= seconds
 
         def expired(session):
             with app.multi.lock:
@@ -185,15 +185,15 @@ def test_last_output(caplog):
         post(app, session)
         with app.multi.lock:
             age(app.multi.proc, DEFAULT_TIMEOUT - 5)
-            app.multi.proc[session]["input"] += b"never read"
+            app.multi.proc[session].input += b"never read"
             with mock.patch("os.read", return_value=b""):
                 app.multi.proc_read(session)
         assert about(DEFAULT_TIMEOUT, session), time_left(session)
-        assert not app.multi.last_screens[session]["input"]
+        assert not app.multi.last_screens[session].input
 
         # If it can't be drawn, the page is told why the session ended.
         session = end_command(app)
-        app.multi.last_screens[session]["term"].dumphtml = None
+        app.multi.last_screens[session].term.dumphtml = None
         caplog.clear()
         response = post(app, session)
         names = [record.name for record in caplog.records]

@@ -28,6 +28,7 @@ import codecs
 import collections
 import concurrent.futures
 import contextlib
+import dataclasses
 import decimal
 import fcntl
 import functools
@@ -917,6 +918,24 @@ class TooManySessions(Exception):
     """As many terminals are open as are allowed."""
 
 
+@dataclasses.dataclass
+class Session:
+    """A terminal and the process running in it."""
+
+    fd: int
+    pid: int
+    term: Terminal
+    # what's still to be written to the process
+    input: bytearray = dataclasses.field(default_factory=bytearray)
+    # when the browser last asked for the screen, and how often
+    seen: float = dataclasses.field(default_factory=time.monotonic)
+    shown: int = 0
+    # set when there's output, or the session ends
+    output: threading.Event = dataclasses.field(default_factory=threading.Event)
+    # whether the screen kept after the command ended has been sent
+    sent: bool = False
+
+
 class Multiplex:
     def __init__(
         self, cmd=None, timeout=DEFAULT_TIMEOUT, max_sessions=DEFAULT_MAX_SESSIONS
@@ -989,17 +1008,7 @@ class Multiplex:
                 if pid == 0:
                     self.exec_command(w, h)  # never returns
                 # Record the session first, so that its process gets cleaned up.
-                self.proc[key] = {
-                    "fd": fd,
-                    "pid": pid,
-                    "term": term,
-                    "input": bytearray(),
-                    # when the browser last asked for the screen, and how often
-                    "seen": time.monotonic(),
-                    "shown": 0,
-                    # set when there's output, or the session ends
-                    "output": threading.Event(),
-                }
+                self.proc[key] = Session(fd, pid, term)
                 fcntl.fcntl(fd, fcntl.F_SETFL, os.O_NONBLOCK)
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
@@ -1093,38 +1102,38 @@ class Multiplex:
         selector.register(self.wake_read, selectors.EVENT_READ)
         for key, proc in self.proc.items():
             events = selectors.EVENT_READ
-            if proc["input"]:
+            if proc.input:
                 events |= selectors.EVENT_WRITE
-            selector.register(proc["fd"], events, key)
+            selector.register(proc.fd, events, key)
 
     def proc_close(self, key, reason=None, keep_screen=False):
         """End a session. Its page is told the reason, if one is given, after
         receiving the last screen, if that's to be kept."""
         proc = self.proc.pop(key, None)
         if proc:
-            proc["output"].set()  # there's no more to wait for
+            proc.output.set()  # there's no more to wait for
             if reason:
                 self.remember_reason(key, reason)
             if keep_screen:
                 # Wait for its page as long as before, counting from now.
-                proc.update(seen=time.monotonic(), sent=False)
-                proc["input"].clear()  # what the command never read
+                proc.seen, proc.sent = time.monotonic(), False
+                proc.input.clear()  # what the command never read
                 self.last_screens[key] = proc
                 # Ended terminals don't count towards the limit, so limit these
                 # too, forgetting the oldest that its page has had, or else the
                 # oldest.
                 while len(self.last_screens) > self.max_sessions:
                     screens = self.last_screens
-                    sent = (k for k in screens if screens[k]["sent"])
+                    sent = (k for k in screens if screens[k].sent)
                     del screens[next(sent, next(iter(screens)))]
             with contextlib.suppress(OSError):
-                os.close(proc["fd"])
+                os.close(proc.fd)
             with contextlib.suppress(OSError):
                 try:
-                    os.killpg(proc["pid"], signal.SIGTERM)
+                    os.killpg(proc.pid, signal.SIGTERM)
                 except ProcessLookupError:  # it doesn't lead its group yet
-                    os.kill(proc["pid"], signal.SIGTERM)
-            self.ending[proc["pid"]] = time.monotonic() + KILL_DELAY
+                    os.kill(proc.pid, signal.SIGTERM)
+            self.ending[proc.pid] = time.monotonic() + KILL_DELAY
 
     def remember_reason(self, key, reason):
         self.close_reasons[key] = reason
@@ -1160,7 +1169,7 @@ class Multiplex:
 
     def idle_limit(self, proc):
         """How long to wait for a session's page to ask for its screen again."""
-        if proc["shown"] < 2:
+        if proc.shown < 2:
             # Only the request that started it has asked: the reply with its ID was
             # probably lost, so don't wait as long.
             return min(self.timeout, MINIMUM_TIMEOUT)
@@ -1171,10 +1180,10 @@ class Multiplex:
         """Close the sessions that no browser is showing any more."""
         now = time.monotonic()
         for key, proc in list(self.proc.items()):
-            if now - proc["seen"] > self.idle_limit(proc):
+            if now - proc.seen > self.idle_limit(proc):
                 self.proc_close(key, "because the page was disconnected")
         for key, proc in list(self.last_screens.items()):
-            if now - proc["seen"] > self.idle_limit(proc):
+            if now - proc.seen > self.idle_limit(proc):
                 del self.last_screens[key]
 
     @synchronized
@@ -1183,7 +1192,7 @@ class Multiplex:
         if proc is None:
             return
         try:
-            data = os.read(proc["fd"], 65536)
+            data = os.read(proc.fd, 65536)
         except BlockingIOError:
             return  # there's nothing to read after all
         except OSError:
@@ -1195,11 +1204,11 @@ class Multiplex:
             self.proc_close(key, keep_screen=True)
             return
         try:
-            term = proc["term"]
+            term = proc.term
             term.write(data)
-            proc["output"].set()
+            proc.output.set()
             reply = term.read()
-            if reply and len(proc["input"]) <= REPLY_ROOM:
+            if reply and len(proc.input) <= REPLY_ROOM:
                 self.proc_write(key, reply)
         except Exception:
             # A fault in one terminal mustn't stop the others.
@@ -1212,11 +1221,11 @@ class Multiplex:
         if key in self.proc:
             data = s.encode("utf-8")
             # A command that has stopped reading mustn't fill the memory.
-            if len(self.proc[key]["input"]) + len(data) > MAX_INPUT:
+            if len(self.proc[key].input) + len(data) > MAX_INPUT:
                 return False
-            self.proc[key]["input"] += data
+            self.proc[key].input += data
             self.proc_flush(key)
-            if self.proc[key]["input"]:
+            if self.proc[key].input:
                 self.wake()  # to wait for room for the rest
         return True
 
@@ -1228,11 +1237,11 @@ class Multiplex:
         """
         proc = self.proc.get(key)
         if proc:
-            proc["output"].clear()
+            proc.output.clear()
             if not self.proc_write(key, keys):
                 return False
             # Not all input produces output, so don't wait long.
-            proc["output"].wait(OUTPUT_WAIT)
+            proc.output.wait(OUTPUT_WAIT)
         return True
 
     @synchronized
@@ -1240,15 +1249,15 @@ class Multiplex:
         # The terminal may accept only part of a large input, such as a paste,
         # so keep the rest until it can take more.
         proc = self.proc.get(key)
-        if proc and proc["input"]:
+        if proc and proc.input:
             try:
-                del proc["input"][: os.write(proc["fd"], proc["input"])]
+                del proc.input[: os.write(proc.fd, proc.input)]
             except BlockingIOError:
                 pass
             except OSError:
                 # The command has probably ended. Leave closing to proc_read,
                 # which first reads the rest of its output.
-                proc["input"].clear()
+                proc.input.clear()
 
     @synchronized
     def dump(self, key, color=1, full=False):
@@ -1258,14 +1267,14 @@ class Multiplex:
             # Send a command's last screen until the page shows that it arrived,
             # by asking again without wanting the whole screen once more.
             proc = self.last_screens.get(key)
-            if proc is None or (proc["sent"] and not full):
+            if proc is None or (proc.sent and not full):
                 self.last_screens.pop(key, None)
                 return False
-            proc["sent"] = True
-        proc["seen"] = time.monotonic()
-        proc["shown"] += 1
+            proc.sent = True
+        proc.seen = time.monotonic()
+        proc.shown += 1
         try:
-            term = proc["term"]
+            term = proc.term
             if full:
                 term.last_html = ""  # send the screen even if it hasn't changed
             return term.dumphtml(color)
