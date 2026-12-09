@@ -1,0 +1,21 @@
+# Ban a client whose terminals keep failing to log in: 3 within 10 minutes.
+[achilterm]
+enabled = true
+filter = achilterm
+# Achilterm's output is in the journal. journalflags=0 is needed to read the files
+# that journald keeps for a service that runs as a regular user, as the one in
+# achilterm.service does: without it, the jail starts but never sees a line.
+backend = systemd[journalflags=0]
+journalmatch = _SYSTEMD_UNIT=achilterm.service
+maxretry = 3
+findtime = 10m
+bantime = 1d
+bantime.increment = true
+# Addresses that must never be banned, such as your own. This replaces the
+# ignoreip of your other jails, so list them again:
+# ignoreip = 127.0.0.1/8 ::1 192.0.2.1
+# Behind a proxy or CDN, a ban on this server's firewall doesn't stop the address,
+# as the connections come from the proxy. Add an action that blocks it there too,
+# such as fail2ban's cloudflare action (see action.d/cloudflare.conf):
+# action = %(action_)s
+#          cloudflare[...]
