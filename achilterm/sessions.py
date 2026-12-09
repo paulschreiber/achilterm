@@ -59,6 +59,8 @@ REPLY_ROOM = 4096
 CLOSE_REASONS = 1000
 # Kill what's left of a closed terminal's command after this many seconds.
 KILL_DELAY = 5
+# How long a command that has closed its terminal has to end, before it's ended.
+ENDING_WAIT = 2
 # seconds to wait for output after sending input, before replying
 OUTPUT_WAIT = 0.02
 # locales whose text a terminal can show
@@ -136,6 +138,9 @@ class Multiplex:
         # how each closed session ended, for the log: who started it, and how long
         # it lasted, and the command's exit status if it ended by itself
         self.finished = collections.deque()
+        # the commands that closed their terminals, by process ID, until they end:
+        # who started them, how long they lasted, and when to give up waiting
+        self.ended = {}
         self.lock = threading.RLock()
         # writing to this pipe ends the output thread's wait early
         self.wake_read, self.wake_write = os.pipe()
@@ -330,16 +335,24 @@ class Multiplex:
                     del screens[next(sent, next(iter(screens)))]
             with contextlib.suppress(OSError):
                 os.close(proc.fd)
-            # Before ending it, so that the status isn't what ending it causes.
-            status = self.exit_status(proc.pid) if keep_screen else None
             seconds = int(time.monotonic() - proc.started)
-            self.finished.append((proc.address, seconds, status))
-            with contextlib.suppress(OSError):
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except ProcessLookupError:  # it doesn't lead its group yet
-                    os.kill(proc.pid, signal.SIGTERM)
+            if keep_screen:
+                # It ended by itself, or is ending. Signalling it first could change
+                # its status: ssh ends with 255 when signalled, as when a login fails.
+                until = time.monotonic() + ENDING_WAIT
+                self.ended[proc.pid] = (proc.address, seconds, until)
+            else:
+                self.finished.append((proc.address, seconds, None, reason))
+                self.terminate(proc.pid)
             self.ending[proc.pid] = time.monotonic() + KILL_DELAY
+
+    def terminate(self, pid):
+        """End a command that hasn't been collected, and what it started."""
+        with contextlib.suppress(OSError):
+            try:
+                os.killpg(pid, signal.SIGTERM)
+            except ProcessLookupError:  # it doesn't lead its group yet
+                os.kill(pid, signal.SIGTERM)
 
     def remember_reason(self, key, reason):
         self.close_reasons[key] = reason
@@ -351,10 +364,24 @@ class Multiplex:
         """Collect the processes of closed sessions, killing any that linger."""
         now = time.monotonic()
         for pid, deadline in list(self.ending.items()):
+            status = None
             try:
-                collected = os.waitpid(pid, os.WNOHANG)[0] != 0
+                collected, raw = os.waitpid(pid, os.WNOHANG)
+                if collected:
+                    status = os.waitstatus_to_exitcode(raw)
             except ChildProcessError:
                 collected = True  # earlier, or by something else
+            if pid in self.ended and (collected or now >= self.ended[pid][2]):
+                address, seconds, _ = self.ended.pop(pid)
+                # Not a status that is a signal's, which doesn't say how it ended.
+                exited = status if status is not None and status >= 0 else None
+                self.finished.append((address, seconds, exited, None))
+                if collected:
+                    # what it started and left running
+                    with contextlib.suppress(OSError):
+                        os.killpg(pid, signal.SIGTERM)
+                else:
+                    self.terminate(pid)
             # The command leads a process group, holding what it started. The
             # group's number isn't used again while anything is left in it.
             try:
@@ -368,30 +395,21 @@ class Multiplex:
             if now > deadline:
                 self.ending[pid] = now + KILL_DELAY
 
-    def exit_status(self, pid):
-        """The exit status of a command that has ended or is ending, or None if
-        it was killed, or is still running after a moment, or was collected."""
-        for attempt in range(50):
-            try:
-                reaped, status = os.waitpid(pid, os.WNOHANG)
-            except ChildProcessError:
-                return None
-            if reaped:
-                code = os.waitstatus_to_exitcode(status)
-                return code if code >= 0 else None
-            time.sleep(0.001)  # it closed its terminal, which it does as it ends
-        return None
-
     def log_finished(self):
         """Say how closed terminals ended, and for whom. The status is only for
         commands that ended by themselves, not those that this server closed,
         which ssh ends with 255 once logged in as well as when a login fails.
         Not done while holding the lock, which a log that is stuck would hold."""
         while self.finished:
-            address, seconds, status = self.finished.popleft()
+            address, seconds, status, reason = self.finished.popleft()
             address = address or "-"
             if status is None:
-                logger.info("Terminal for %s was closed after %d s", address, seconds)
+                logger.info(
+                    "Terminal for %s was closed after %d s%s",
+                    address,
+                    seconds,
+                    f" {reason}" if reason else "",
+                )
             else:
                 logger.info(
                     "Terminal for %s ended with status %d after %d s",
