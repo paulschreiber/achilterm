@@ -1,15 +1,11 @@
 pre.stat {
 	margin: 0px;
 	padding: 4px;
-	display: block;
 	font-family: monospace;
 	white-space: pre-wrap;
 	background-color: black;
 	border-top: 1px solid black;
 	color: white;
-}
-pre.stat span {
-	padding: 0px;
 }
 /* Look like the text around them. */
 pre.stat button {
@@ -18,18 +14,17 @@ pre.stat button {
 	border: 0px;
 	font: inherit;
 	white-space: pre;
+	cursor: pointer;
+}
+pre.stat .on, pre.stat .off {
+	font-weight: bold;
+	color: white;
 }
 pre.stat .on {
 	background-color: #080;
-	font-weight: bold;
-	color: white;
-	cursor: pointer;
 }
 pre.stat .off {
 	background-color: #888;
-	font-weight: bold;
-	color: white;
-	cursor: pointer;
 }
 pre.term {
 	/* Show cells in order, even for right-to-left text. */
@@ -37,7 +32,6 @@ pre.term {
 	unicode-bidi: bidi-override;
 	margin: 0px;
 	padding: 4px;
-	display: block;
 	font-family: monospace;
 	white-space: pre;
 	background-color: black;

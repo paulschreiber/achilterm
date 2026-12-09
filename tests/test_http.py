@@ -27,7 +27,6 @@ from achilterm.achilterm import (
 from helpers import (
     COMMAND,
     PAGE_HEADERS,
-    check_page_and_files,
     exchange,
     fetch,
     new_app_session,
@@ -336,7 +335,10 @@ def test_stalled_requests(caplog):
 
 
 def test_page_and_files(server):
-    check_page_and_files(server.base)
+    page = fetch(server.base)
+    assert "github.com/paulschreiber/achilterm" in page, "no source link"
+    for name in ("achilterm.js", "achilterm.css"):
+        assert fetch(server.base + name), name
 
     # Crawlers are asked to stay away. They only read a plain text file.
     headers, robots = exchange(f"{server.base}robots.txt")
