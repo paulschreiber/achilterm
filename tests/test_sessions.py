@@ -1,8 +1,11 @@
 import logging
 import re
+import sys
 import threading
 import time
 from unittest import mock
+
+import pytest
 
 from achilterm.sessions import DEFAULT_TIMEOUT, MINIMUM_TIMEOUT
 from helpers import (
@@ -304,6 +307,9 @@ def test_end_is_logged(caplog):
         assert len(lines()) == 1
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="only Linux ends a terminal that a command closed"
+)
 def test_close_of_terminal_is_not_a_status(caplog):
     caplog.set_level(logging.INFO, logger="achilterm.sessions")
     # A command that closes its terminal and goes on is hung up on, which isn't
