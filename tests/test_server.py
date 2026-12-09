@@ -267,6 +267,9 @@ def test_connection_and_header_limits():
         address = server.server_address
 
         def ask(sent):
+            # A thread gives its place back just after the reply, so wait for it,
+            # or the server may be full when this arrives.
+            assert wait_until(lambda: server.free._value == 2)
             with socket.create_connection(address, timeout=10) as link:
                 try:
                     link.sendall(sent)
