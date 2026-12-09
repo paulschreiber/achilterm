@@ -41,6 +41,9 @@ EXIT_ONE = "Exit one, or wait a few minutes for closed ones to time out, then re
 # and ending them can't be used to flood the logins they lead to
 CLIENT_STARTS = 6
 CLIENT_WINDOW = 60
+# How long a terminal waits at its own "login:" prompt, which has no other limit,
+# for a name, so that terminals left there don't use up the places for others.
+LOGIN_SECONDS = 60
 # the most input kept for a command that isn't reading it
 MAX_INPUT = 4 * 2**20
 # Replies to a program's questions are dropped while more input than this waits
@@ -204,8 +207,16 @@ class Multiplex:
                 # None if the server started with them closed, and may hold
                 # what the server hasn't written yet.
                 os.write(1, f"{gethostname()} login: ".encode())
+
+                def give_up(signum, frame):
+                    os.write(1, b"\r\nLogin timed out.\r\n")
+                    os._exit(0)
+
+                signal.signal(signal.SIGALRM, give_up)
+                signal.alarm(LOGIN_SECONDS)
                 with open(0, "rb", closefd=False) as terminal:
                     login = terminal.readline().decode(errors="replace").strip()
+                signal.alarm(0)
                 if re.match("^[0-9A-Za-z-_. ]+$", login):
                     cmd = ["ssh"]
                     cmd += ["-oPreferredAuthentications=keyboard-interactive,password"]

@@ -240,3 +240,14 @@ def test_environment():
             session = new_app_session(app)
         pattern = r"en_CA\.UTF-8,unset,C\.UTF-8\s+25 80\s+iutf8 "
         app_expect(app, session, "", pattern, f=1)
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root gets /bin/login, not a prompt")
+def test_login_timeout():
+    """A terminal left at the login prompt ends, and doesn't hold its place."""
+    with mock.patch("achilterm.sessions.LOGIN_SECONDS", 1), running_app() as app:
+        session = new_app_session(app)
+        app_expect(app, session, "", "login: ", f=1)
+        screens = screens_until_ended(app, session)
+        assert any("Login timed out." in screen for screen in screens), screens
+        assert wait_until(lambda: not app.multi.proc)
