@@ -241,6 +241,12 @@ The first release of ``achilterm-ng``.
 -  Code that creates ``AchilTerm`` can no longer pass ``lite``, and must pass
    ``width`` and ``height`` by name
 
+-  The code is in three modules: ``achilterm.terminal`` (``Terminal`` and
+   ``char_width``), ``achilterm.sessions`` (``Multiplex``) and
+   ``achilterm.achilterm`` (the rest), and errors in sessions are logged by
+   ``achilterm.sessions``. Run the source with ``python3 -m achilterm``, not by
+   running ``achilterm.py``
+
 -  Code that embeds ``AchilTerm`` should start terminals from a thread that
    signal handlers don't interrupt, and gets ``TypeError``, not ``ValueError``,
    for a ``timeout`` that isn't a number

@@ -482,7 +482,3 @@ def main():
     finally:
         at.multi.die()
         at.multi.thread.join()
-
-
-if __name__ == "__main__":
-    main()
