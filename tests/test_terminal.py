@@ -1,6 +1,7 @@
 import random
+from unittest import mock
 
-from achilterm.terminal import CLUSTER_LENGTH, Terminal, char_width
+from achilterm.terminal import CLUSTER_LENGTH, IDEM, Terminal, char_width
 from helpers import screen_text
 
 
@@ -403,3 +404,26 @@ def test_reports():
     term.write(b"\x1b[1;1H0123456789\x1b[6nA")
     assert term.read() == "\x1b[1;10R"
     assert (term.cy, term.cx) == (1, 1)
+
+
+def test_unchanged_screen_isnt_drawn_again():
+    """A screen written to nothing since it was last drawn is said to be the same
+    without being drawn, and is still sent whole when asked for."""
+    term = Terminal(80, 25)
+    term.write(b"hello")
+    first = term.dumphtml()
+    assert "hello" in first
+    with mock.patch("achilterm.terminal.html.escape", side_effect=AssertionError):
+        assert term.dumphtml() == IDEM
+        assert term.dumphtml() == IDEM
+    # Asked for again, as after a lost reply
+    term.last_html = ""
+    assert term.dumphtml() == first
+    # Any write that changes the screen, or only the cursor, shows.
+    term.write(b"!")
+    assert "hello!" in term.dumphtml()
+    term.write(b"\x1b[H")
+    assert term.dumphtml() not in (IDEM, first)
+    # A write that changes nothing is drawn, and found to be the same.
+    term.write(b"")
+    assert term.dumphtml() == IDEM
