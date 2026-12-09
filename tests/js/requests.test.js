@@ -142,6 +142,23 @@ test("leaving a page with a running terminal asks first", async () => {
   assert.equal(page.leave(), true);
 });
 
+test("a page that goes away tells the server, unless it may come back", async () => {
+  const page = await loadPage().start();
+  const before = page.sent.length;
+  page.hide(true);
+  assert.equal(page.sent.length, before);
+  page.hide();
+  const request = page.sent.at(-1);
+  assert.equal(page.sent.length, before + 1);
+  assert.deepEqual(request.fields, { s: "abc", x: "1" });
+  assert.equal(request.keepalive, true);
+  assert.equal(request.headers["X-Achilterm"], "1");
+  // A page whose terminal never started has nothing to end.
+  const fresh = loadPage();
+  fresh.hide();
+  assert.equal(fresh.sent.length, 0);
+});
+
 test("the Colors option changes how the screen is shown, without a request", async () => {
   const page = await loadPage().start();
   const request = page.next();

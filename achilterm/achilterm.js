@@ -506,6 +506,23 @@ achilterm.Terminal = function (id, width, height) {
     }
   }
 
+  // Tell the server this page is gone, so that its terminal ends now and not
+  // after the timeout, and doesn't count against the limits meanwhile. A page
+  // kept to be shown again by Back isn't gone.
+  function close_session(ev) {
+    const session = params.get("s");
+    if (ev.persisted || !session) {
+      return;
+    }
+    // keepalive lets the request finish after the page has.
+    fetch(address, {
+      method: "POST",
+      headers: { "X-Achilterm": "1" },
+      body: new URLSearchParams({ s: session, x: 1 }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
   function init() {
     sled.append("\xb7");
     sled.className = "off";
@@ -525,6 +542,7 @@ achilterm.Terminal = function (id, width, height) {
     document.addEventListener("mousedown", keep_focus);
     document.addEventListener("click", release_link);
     window.addEventListener("beforeunload", confirm_leaving);
+    window.addEventListener("pagehide", close_session);
     window.addEventListener("blur", forget_tilde);
     window.addEventListener("mousedown", forget_tilde);
     timeout = window.setTimeout(update, 100);

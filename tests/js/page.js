@@ -56,7 +56,7 @@ function loadPage({
 
   // What the page does with a request. Only this and DOMParser below know how
   // it's sent and read.
-  function fetch(url, { method, headers, body, signal }) {
+  function fetch(url, { method, headers, body, signal, keepalive }) {
     return new Promise((resolve, reject) => {
       // Lets the page finish with the answer.
       const settle = () => new Promise(setImmediate);
@@ -72,7 +72,8 @@ function loadPage({
         method,
         url: url.toString(),
         headers,
-        timeout: signal.timeout,
+        timeout: signal?.timeout,
+        keepalive,
         fields: Object.fromEntries(new URLSearchParams(body.toString())),
         reply: answer,
         // The connection fails, or no answer arrives in time.
@@ -173,6 +174,10 @@ function loadPage({
     get delays() {
       return timers.map((timer) => timer.delay);
     },
+    // Every request sent so far.
+    get sent() {
+      return requests;
+    },
     // Runs the waiting timer, and returns the request it sent.
     next() {
       const timer = timers.shift();
@@ -207,6 +212,10 @@ function loadPage({
       const leaving = event();
       listeners.beforeunload(leaving);
       return leaving.prevented;
+    },
+    // The page going away, unless the browser keeps it to show again.
+    hide(persisted = false) {
+      listeners.pagehide({ persisted });
     },
     // A page whose terminal has started.
     async start() {
