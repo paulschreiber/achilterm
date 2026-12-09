@@ -75,9 +75,9 @@ REPLY_PIECE = 65536
 # this is far more than the terminals allowed; others are refused, not queued.
 MAX_CONNECTIONS = 128
 # The most a request's start line and headers may add up to, with up to one
-# read of the body after them. A request line or header is also limited to 64 kB,
-# and up to 100 headers are read, which together would let each connection hold
-# megabytes.
+# read of the body after them, so a little over 72 kB. A request line or header is
+# also limited to 64 kB, and up to 100 headers are read, which together would let
+# each connection hold megabytes.
 MAX_HEAD = 2**16
 # How much of a request is read at a time. Python's own default has varied.
 READ_SIZE = 8192
@@ -111,11 +111,15 @@ def allowed_host(value):
     return name
 
 
-def forwarded_address(headers):
-    """Who a proxy says is using a page: the last address that it added to
-    X-Forwarded-For, or empty if there isn't one, as for someone using the
-    server directly, who is on this machine anyway."""
-    last = headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()
+def forwarded_address(value):
+    """Who a proxy says is using a page: the last address in the value of
+    X-Forwarded-For, as the proxy adds it, or empty if there isn't one, as for
+    someone using the server directly, who is on this machine anyway."""
+    last = value.rsplit(",", 1)[-1].strip()
+    if last.startswith("["):  # [2001:db8::1] or [2001:db8::1]:443
+        last = last[1:].partition("]")[0]
+    elif last.count(":") == 1:  # 192.0.2.1:443
+        last = last.partition(":")[0]
     try:
         return str(ipaddress.ip_address(last))
     except ValueError:
@@ -300,7 +304,8 @@ class AchilTerm:
             # A page that names no session is new, and gets a terminal.
             try:
                 session = self.multi.create(
-                    *requested_size(req.POST), client=forwarded_address(req.headers)
+                    *requested_size(req.POST),
+                    client=forwarded_address(req.headers.get("X-Forwarded-For", "")),
                 )
             except TooManySessions as error:
                 # The page shows this, and doesn't keep asking.
@@ -404,7 +409,10 @@ class RequestHandler(WSGIRequestHandler):
         """Who is logged: the address a proxy reports, and the one that connected
         if that is another, since anyone on this machine can send the header."""
         # There are no headers if the request couldn't be read.
-        client = forwarded_address(getattr(self, "headers", None) or {})
+        headers = getattr(self, "headers", None)
+        # as the application gets them, with repeated headers joined
+        values = headers.get_all("X-Forwarded-For", []) if headers else []
+        client = forwarded_address(",".join(values))
         peer = super().address_string()
         return f"{client} (via {peer})" if client else peer
 
