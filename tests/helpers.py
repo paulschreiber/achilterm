@@ -54,7 +54,7 @@ def status(url, data=None, headers=PAGE_HEADERS):
 
 def terminal_query(session="", keys="", **extra):
     """A page's request. An empty session asks for a new terminal."""
-    fields = {"s": session, "w": 80, "h": 25, "c": 1, "k": keys, **extra}
+    fields = {"s": session, "w": 80, "h": 25, "k": keys, **extra}
     return urllib.parse.urlencode(fields).encode()
 
 

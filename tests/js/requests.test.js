@@ -15,7 +15,7 @@ test("the first request asks for a new terminal", () => {
   assert.equal(request.url, "http://localhost:8022/u");
   assert.equal(request.headers["X-Achilterm"], "1");
   assert.equal(request.timeout, 15000);
-  assert.deepEqual(request.fields, { s: "", w: "80", h: "25", c: "1", k: "" });
+  assert.deepEqual(request.fields, { s: "", w: "80", h: "25", k: "" });
   assert.equal(page.light.className, "on");
 });
 
@@ -142,11 +142,15 @@ test("leaving a page with a running terminal asks first", async () => {
   assert.equal(page.leave(), true);
 });
 
-test("the Colors option changes what is asked for", async () => {
+test("the Colors option changes how the screen is shown, without a request", async () => {
   const page = await loadPage().start();
+  const request = page.next();
+  assert.equal(request.fields.c, undefined);
   page.colors.listeners.click({});
   assert.equal(page.message, "Color off");
-  assert.equal(page.next().fields.c, undefined);
+  assert.equal(page.mono, true);
+  page.colors.listeners.click({});
+  assert.equal(page.mono, false);
 });
 
 test("the options leave the lost connection message", async () => {
