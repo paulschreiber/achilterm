@@ -15,3 +15,12 @@ test("the ESLint hook installs the version its rev names", { skip }, () => {
   const installed = /- eslint@(\S+)/.exec(config);
   assert.equal(installed[1], rev[1]);
 });
+
+test("uv and its build backend are the same version", { skip }, () => {
+  const project = fs.readFileSync(path.join(path.dirname(CONFIG), "pyproject.toml"), "utf8");
+  const backend = /"uv_build==(\S+)"/.exec(project);
+  const required = /required-version = "==(\S+)"/.exec(project);
+  const release = /"uv==(\S+)"/.exec(project);
+  assert.equal(required[1], backend[1]);
+  assert.equal(release[1], backend[1]);
+});
