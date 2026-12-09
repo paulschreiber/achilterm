@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
 import argparse
+import collections
 import contextlib
 import errno
 import gzip
@@ -71,6 +72,15 @@ REQUEST_TIMEOUT = 30
 # Stop reading a request that hasn't all arrived after this many seconds, even
 # if some of it keeps coming.
 REQUEST_DEADLINE = 60
+# All of a request's start line and headers must arrive in this many seconds. A
+# proxy only passes on a request once it has them all, so a page's own always do.
+HEAD_DEADLINE = 10
+# After that, a request's body must arrive at least this fast, in bytes a second,
+# beyond the time for the headers.
+BODY_RATE = 16384
+# The most requests in progress at once for one client behind a proxy. A page
+# makes one at a time for each terminal, and a client has only a few terminals.
+MAX_CLIENT_REQUESTS = 8
 # A client must take each piece of a reply within REQUEST_TIMEOUT. Sending it all
 # in one call lets far more queue up, and then a slow reader doesn't make room in
 # time. With these pieces, 20 kB/s is enough (tried on Linux 6.6).
@@ -231,7 +241,24 @@ class ThreadingWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
 
     def __init__(self, *args, **kwargs):
         self.free = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        # the requests in progress for each client, and a lock for changing them
+        self.busy = collections.Counter()
+        self.busy_lock = threading.Lock()
         super().__init__(*args, **kwargs)
+
+    def begin(self, client):
+        """Count a request for a client, unless it has too many, and say which."""
+        with self.busy_lock:
+            if self.busy[client] >= MAX_CLIENT_REQUESTS:
+                return False
+            self.busy[client] += 1
+            return True
+
+    def end(self, client):
+        with self.busy_lock:
+            self.busy[client] -= 1
+            if not self.busy[client]:
+                del self.busy[client]
 
     def process_request(self, request, client_address):
         if not self.free.acquire(blocking=False):
@@ -304,8 +331,12 @@ def make_servers(app, handler_class, port):
                     "that has it may be getting what is meant for Achilterm."
                 )
             continue
-        # One limit on connections for both.
-        server6.free = server.free
+        # The same limits on connections and requests for both.
+        server6.free, server6.busy, server6.busy_lock = (
+            server.free,
+            server.busy,
+            server.busy_lock,
+        )
         return [server, server6]
     sys.exit("No free port.")
 
@@ -456,7 +487,8 @@ class RequestReader(io.RawIOBase):
     def __init__(self, connection, timeout, deadline):
         self.connection = connection
         self.timeout = timeout
-        self.deadline = time.monotonic() + deadline
+        self.started = time.monotonic()
+        self.deadline = self.started + deadline
         # how much more may arrive before the headers have been read, or None
         self.head_room = MAX_HEAD + READ_SIZE
 
@@ -483,6 +515,10 @@ class RequestHandler(WSGIRequestHandler):
     # its thread waiting.
     timeout = REQUEST_TIMEOUT
     deadline = REQUEST_DEADLINE
+    head_deadline = HEAD_DEADLINE
+    body_rate = BODY_RATE
+    # the client that a request in progress is counted for, if any
+    counted = ""
 
     def get_environ(self):
         environ = super().get_environ()
@@ -508,7 +544,9 @@ class RequestHandler(WSGIRequestHandler):
     def setup(self):
         super().setup()
         self.rfile.close()
-        self.reader = RequestReader(self.connection, self.timeout, self.deadline)
+        self.reader = RequestReader(
+            self.connection, self.timeout, min(self.deadline, self.head_deadline)
+        )
         self.rfile = io.BufferedReader(self.reader, READ_SIZE)
 
         send = self.wfile.write
@@ -542,10 +580,26 @@ class RequestHandler(WSGIRequestHandler):
 
     def parse_request(self):
         try:
-            return super().parse_request()
+            parsed = super().parse_request()
         finally:
             # What follows the headers is limited by the length they give.
             self.reader.head_room = None
+        if not parsed:
+            return False
+        # The body may take longer, in proportion to its length.
+        length = self.headers.get("Content-Length", "").strip()
+        length = min(int(length), MAX_REQUEST) if length.isdecimal() else 0
+        allowed = self.head_deadline + length / self.body_rate
+        self.reader.deadline = self.reader.started + min(self.deadline, allowed)
+        # A client behind a proxy has only so many requests in progress.
+        values = self.headers.get_all("X-Forwarded-For", [])
+        client = forwarded_client(",".join(values))
+        if client:
+            if not self.server.begin(client):
+                self.send_error(503, "Too many requests at once. Try again.")
+                return False
+            self.counted = client
+        return True
 
     def handle(self):
         try:
@@ -554,6 +608,9 @@ class RequestHandler(WSGIRequestHandler):
             self.log_error("Request timed out: %r", error)
         except ConnectionError as error:
             self.log_error("Connection lost: %r", error)
+        finally:
+            if self.counted:
+                self.server.end(self.counted)
 
 
 class NoLogWSGIRequestHandler(RequestHandler):

@@ -271,6 +271,9 @@ The first release of ``achilterm-ng``.
 
 -  The server serves at most 128 connections at once, and refuses a request
    whose start line and headers add up to more than 72 KiB, without a reply
+   (the headers must arrive within 10 seconds, then the body at 16 KiB a second or
+   faster), and at most 8 requests are in progress at once for one client
+   behind a proxy
 
 -  At most 10 terminals are open at once, and 3 for one client (see
    ``--max-sessions`` and ``--max-sessions-per-client``), and a
