@@ -236,6 +236,35 @@ Logins made through Achilterm reach SSH from ``localhost``, so tools that
 block addresses after failed logins, such as fail2ban, normally ignore them.
 Use strong passwords on every account that can log in over SSH.
 
+Achilterm logs how each terminal's command ended, with the address that the
+proxy reports, whether or not it logs requests (``--log``), so that fail2ban can
+block the address instead. ``ssh`` exits with status 255 when a login fails:
+
+    [28/Dec/2026 21:04:11] Terminal for 203.0.113.7 ended with status 255 after 9 s
+
+A filter for that, in ``/etc/fail2ban/filter.d/achilterm.conf``:
+
+    [Definition]
+    failregex = Terminal for <HOST> ended with status 255 after \d+ s$
+
+and a jail that reads the journal of the service that runs Achilterm:
+
+    [achilterm]
+    enabled = true
+    filter = achilterm
+    backend = systemd
+    journalmatch = _SYSTEMD_UNIT=achilterm.service
+    maxretry = 3
+    findtime = 10m
+
+Each terminal allows a few password attempts, so 3 failed terminals are about 9
+guesses. The status is also 255 when ssh can't reach the server, and when someone
+who logged in ends their session with ``exit 255``, which blocks only themselves.
+With ``--cmd``, the status is the command's own. As the address comes from
+``X-Forwarded-For`` (see below), anyone on the machine can name another address
+in a request to the port and have it blocked: keep addresses that must not be
+blocked in fail2ban's ``ignoreip``.
+
 For the same reason, OpenSSH 9.8 and later counts every failed web login against
 ``localhost``, and refuses further logins from it for some minutes after a few.
 To avoid that, add this to ``sshd_config``:
@@ -306,6 +335,10 @@ The first release of ``achilterm-ng``.
 
 -  The log names the address that a proxy reports in ``X-Forwarded-For``, and
    the address that connected
+
+-  The server logs a line to stderr when each terminal's command ends, with the
+   address that a proxy reports and the command's exit status, so that fail2ban
+   can block failed logins (status 255 for ``ssh``), even without ``--log``
 
 -  The server serves at most 128 connections at once, and refuses a request
    whose start line and headers add up to more than 72 KiB, without a reply
