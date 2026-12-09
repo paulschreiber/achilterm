@@ -81,6 +81,11 @@ BODY_RATE = 16384
 # The most requests in progress at once for one client behind a proxy. A page
 # makes one at a time for each terminal, and a client has only a few terminals.
 MAX_CLIENT_REQUESTS = 8
+# The same for the larger network that an IPv6 client's is in (see
+# forwarded_group), so that someone with many networks can't use up the rest.
+MAX_GROUP_REQUESTS = 4 * MAX_CLIENT_REQUESTS
+# The prefix length of that larger network.
+GROUP_PREFIX = 48
 # A client must take each piece of a reply within REQUEST_TIMEOUT. Sending it all
 # in one call lets far more queue up, and then a slow reader doesn't make room in
 # time. With these pieces, 20 kB/s is enough (tried on Linux 6.6).
@@ -156,6 +161,16 @@ def forwarded_client(value):
     if ":" in address:
         return str(ipaddress.ip_network(f"{address}/64", strict=False))
     return address
+
+
+def forwarded_group(client):
+    """The larger group that a client counts towards as well, so that someone with
+    many IPv6 networks, as an ordinary allocation gives, can't use up everything:
+    for IPv6, the network of its provider-assigned size that holds it, and for
+    others, the client itself."""
+    if "/" in client:
+        return str(ipaddress.ip_network(client).supernet(new_prefix=GROUP_PREFIX))
+    return client
 
 
 def refuse(status, message, **headers):
@@ -247,18 +262,26 @@ class ThreadingWSGIServer(socketserver.ThreadingMixIn, WSGIServer):
         super().__init__(*args, **kwargs)
 
     def begin(self, client):
-        """Count a request for a client, unless it has too many, and say which."""
+        """Count a request for a client and its group, unless either has too
+        many, and say which."""
+        group = forwarded_group(client)
         with self.busy_lock:
             if self.busy[client] >= MAX_CLIENT_REQUESTS:
                 return False
+            if group != client and self.busy[group] >= MAX_GROUP_REQUESTS:
+                return False
             self.busy[client] += 1
+            if group != client:
+                self.busy[group] += 1
             return True
 
     def end(self, client):
+        group = forwarded_group(client)
         with self.busy_lock:
-            self.busy[client] -= 1
-            if not self.busy[client]:
-                del self.busy[client]
+            for key in {client, group}:
+                self.busy[key] -= 1
+                if not self.busy[key]:
+                    del self.busy[key]
 
     def process_request(self, request, client_address):
         if not self.free.acquire(blocking=False):
@@ -446,9 +469,11 @@ class AchilTerm:
         if not session:
             # A page that names no session is new, and gets a terminal.
             try:
+                client = forwarded_client(req.headers.get("X-Forwarded-For", ""))
                 session = self.multi.create(
                     *requested_size(fields),
-                    client=forwarded_client(req.headers.get("X-Forwarded-For", "")),
+                    group=forwarded_group(client),
+                    client=client,
                 )
             except TooManySessions as error:
                 # The page shows this, and doesn't keep asking.
@@ -522,12 +547,23 @@ class RequestReader(io.RawIOBase):
 class RequestHandler(WSGIRequestHandler):
     # Without these, a request that stops arriving, or only trickles in, keeps
     # its thread waiting.
+    server_version = "achilterm"
+    sys_version = ""
     timeout = REQUEST_TIMEOUT
     deadline = REQUEST_DEADLINE
     head_deadline = HEAD_DEADLINE
     body_rate = BODY_RATE
     # the client that a request in progress is counted for, if any
     counted = ""
+
+    def version_string(self):
+        return self.server_version
+
+    def end_headers(self):
+        # The replies made here, as for too many requests, not the application's.
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
 
     def get_environ(self):
         environ = super().get_environ()
@@ -597,7 +633,11 @@ class RequestHandler(WSGIRequestHandler):
             return False
         # The body may take longer, in proportion to its length.
         length = self.headers.get("Content-Length", "").strip()
-        length = min(int(length), MAX_REQUEST) if length.isdecimal() else 0
+        # Not more digits than a number of bytes could have, which int() refuses.
+        if length.isascii() and length.isdigit() and len(length) <= 12:
+            length = min(int(length), MAX_REQUEST)
+        else:
+            length = 0
         allowed = self.head_deadline + length / self.body_rate
         self.reader.deadline = self.reader.started + min(self.deadline, allowed)
         # A client behind a proxy has only so many requests in progress.
@@ -750,7 +790,9 @@ def main():
 
             def stop():
                 signal.sigwait(stop_signals)
-                for server in servers:
+                # The one that this thread serves last, as that ends its wait,
+                # and the others mustn't be left waiting on a closed socket.
+                for server in reversed(servers):
                     server.shutdown()
 
             for server in servers[1:]:

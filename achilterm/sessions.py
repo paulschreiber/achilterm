@@ -41,6 +41,11 @@ EXIT_ONE = "Exit one, or wait a few minutes for closed ones to time out, then re
 # and ending them can't be used to flood the logins they lead to
 CLIENT_STARTS = 6
 CLIENT_WINDOW = 60
+# The same for the group that a client is in, which for IPv6 holds many clients, so
+# that one holding many can't use up all the places. Open terminals and starts are
+# counted for the group in the same way, with this many times the limit for a client.
+GROUP_FACTOR = 2
+GROUP_STARTS = GROUP_FACTOR * CLIENT_STARTS
 # How long a terminal waits at its own "login:" prompt, which has no other limit,
 # for a name, so that terminals left there don't use up the places for others.
 LOGIN_SECONDS = 60
@@ -90,8 +95,9 @@ class Session:
     output: threading.Event = dataclasses.field(default_factory=threading.Event)
     # whether the screen kept after the command ended has been sent
     sent: bool = False
-    # who started it, if a proxy said: an address
+    # who started it, if a proxy said: an address, and the larger group it is in
     client: str = ""
+    group: str = ""
     # held while the terminal is written to or drawn, which can take long for
     # output made to be hard to handle, and mustn't hold up other sessions
     term_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
@@ -132,28 +138,35 @@ class Multiplex:
         self.alive = True
         self.thread.start()
 
-    def admit(self, client):
-        """Raise TooManySessions if a client can't have another terminal."""
-        starts = self.starts.get(client, ())
-        recent = sum(time.monotonic() - start <= CLIENT_WINDOW for start in starts)
-        if recent >= CLIENT_STARTS:
-            raise TooManySessions(
-                "Too many terminals were started just now. Wait a minute, then reload."
-            )
-        if sum(proc.client == client for proc in self.proc.values()) >= (
-            self.max_per_client
+    def admit(self, client, group):
+        """Raise TooManySessions if a client can't have another terminal, or the
+        group that it is in has too many, which is more than for one client."""
+        now = time.monotonic()
+        for who, starts_allowed, open_allowed in (
+            (client, CLIENT_STARTS, self.max_per_client),
+            (group, GROUP_STARTS, GROUP_FACTOR * self.max_per_client),
         ):
-            raise TooManySessions("You have too many terminals open. " + EXIT_ONE)
+            starts = self.starts.get(who, ())
+            if sum(now - start <= CLIENT_WINDOW for start in starts) >= starts_allowed:
+                raise TooManySessions(
+                    "Too many terminals were started just now. "
+                    "Wait a minute, then reload."
+                )
+            if sum(who in (p.client, p.group) for p in self.proc.values()) >= (
+                open_allowed
+            ):
+                raise TooManySessions("You have too many terminals open. " + EXIT_ONE)
 
     @synchronized
-    def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT, client=""):
+    def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT, client="", group=""):
         """Start a terminal and return its session ID, or None while stopping."""
+        group = group or client
         if not self.alive:
             return None
         if len(self.proc) >= self.max_sessions:
             raise TooManySessions("Too many terminals are open. " + EXIT_ONE)
         if client:  # which a proxy gives, for someone who isn't on this machine
-            self.admit(client)
+            self.admit(client, group)
         key = secrets.token_hex(16)
         term = Terminal(w, h)
         # Hold signals back while forking, so that the child handles none as this
@@ -166,9 +179,9 @@ class Multiplex:
                 if pid == 0:
                     self.exec_command(w, h)  # never returns
                 # Record the session first, so that its process gets cleaned up.
-                self.proc[key] = Session(fd, pid, term, client=client)
-                if client:
-                    self.starts.setdefault(client, []).append(time.monotonic())
+                self.proc[key] = Session(fd, pid, term, client=client, group=group)
+                for who in {client, group} - {""}:
+                    self.starts.setdefault(who, []).append(time.monotonic())
                 fcntl.fcntl(fd, fcntl.F_SETFL, os.O_NONBLOCK)
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)

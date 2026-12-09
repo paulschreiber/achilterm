@@ -60,7 +60,8 @@ logins in progress allows).
 The most terminals open for one client (default: 3). This applies behind a
 proxy, where a client is the last address that the proxy adds to the
 X\-Forwarded\-For header, as Apache does, or for IPv6, the network of 2**64
-addresses that holds it. A value that is not an address counts as one client
+addresses that holds it. A client in IPv6 also counts towards its /48, which
+can have twice as many terminals open. A value that is not an address counts as one client
 for everyone who has such a value. Someone who uses the server directly
 has no address from a proxy and isn't held to it, but can send the header with
 any address in it, and so use up another client's allowance. A client can also
