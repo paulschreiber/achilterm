@@ -27,8 +27,6 @@ repos:
     rev: v10.16.0
     hooks:
       - id: eslint
-        files: \.(jsx?|[cm]js)$
-        types: [file]
         additional_dependencies:
           - eslint@10.16.0
           - '@eslint/js@10.0.1'

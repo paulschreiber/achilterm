@@ -10,14 +10,11 @@ module.exports = [
     files: ["achilterm/**/*.js"],
     plugins: { "@stylistic": stylistic },
     languageOptions: {
-      ecmaVersion: "latest",
       sourceType: "script",
-      globals: {
-        ...globals.browser,
-      },
+      globals: globals.browser,
     },
     rules: {
-      "no-unused-vars": ["error", { vars: "all", args: "none" }],
+      "no-unused-vars": ["error", { args: "none" }],
       "no-var": "error",
       "prefer-const": "error",
       "prefer-arrow-callback": "error",
@@ -34,9 +31,7 @@ module.exports = [
     files: ["tests/js/**/*.js"],
     languageOptions: {
       sourceType: "commonjs",
-      globals: {
-        ...globals.node,
-      },
+      globals: globals.node,
     },
   },
 ];
