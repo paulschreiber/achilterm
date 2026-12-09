@@ -266,10 +266,10 @@ def test_connection_and_header_limits():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         address = server.server_address
 
-        def ask(sent):
+        def ask(sent, full=False):
             # A thread gives its place back just after the reply, so wait for it,
             # or the server may be full when this arrives.
-            assert wait_until(lambda: server.free._value == 2)
+            assert full or wait_until(lambda: server.free._value == 2)
             with socket.create_connection(address, timeout=10) as link:
                 try:
                     link.sendall(sent)
@@ -283,7 +283,7 @@ def test_connection_and_header_limits():
             socket.create_connection(address),
         ):
             assert wait_until(lambda: server.free._value == 0)
-            assert ask(b"GET / HTTP/1.0\r\n\r\n")[:12] == b"HTTP/1.0 503"
+            assert ask(b"GET / HTTP/1.0\r\n\r\n", full=True)[:12] == b"HTTP/1.0 503"
         assert wait_until(lambda: server.free._value == 2)
         assert ask(b"GET / HTTP/1.0\r\n\r\n")[:12] == b"HTTP/1.0 403"
 
