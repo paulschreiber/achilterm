@@ -314,8 +314,19 @@ The first release of ``achilterm-ng``.
    behind a proxy
 
 -  At most 10 terminals are open at once, and 3 for one client (see
-   ``--max-sessions`` and ``--max-sessions-per-client``), and a
-   terminal whose page has gone is closed (see ``--timeout``)
+   ``--max-sessions`` and ``--max-sessions-per-client``), 6 are started a
+   minute for one client, and a terminal whose page has gone is closed (see
+   ``--timeout``). A client behind a proxy is the last address in
+   ``X-Forwarded-For``, or for IPv6, its /64, and the others in its /48 count
+   towards twice these limits. A request past the limits for requests in
+   progress gets a 503, which the page tries again
+
+-  The server listens on ``127.0.0.1`` and, if the machine has IPv6, ``::1``,
+   and doesn't start if another program has the port on ``::1``: point a proxy
+   at ``127.0.0.1``
+
+-  A terminal left at Achilterm's own ``login:`` prompt, used when it isn't
+   run as root and has no ``--command``, ends after a minute
 
 -  Unexpected or unusable command-line arguments are refused, and a value that
    starts with ``-`` must be joined to its option, as in ``--command=...``
@@ -349,7 +360,19 @@ The first release of ``achilterm-ng``.
 -  Use random session IDs, accept keystrokes only in POST requests, which
    aren't logged, and refuse requests and frames from other websites
 
--  Limit the size of requests, and give up on ones that stall
+-  Limit the size and fields of requests, give up on ones that stall or arrive
+   too slowly, and limit the requests in progress for each client
+
+-  Ignore ``X-Forwarded-For`` headers whose names have underscores, count IPv6
+   clients by network, and leave scopes out of logged addresses
+
+-  Send ``nosniff`` and no-referrer headers, and a ``Server`` header that doesn't
+   name the Python version; the page refuses redirects
+
+-  Run ``ssh`` for the terminal's own login without ``~`` commands or
+   forwarding, and limit the systemd unit's devices, system calls and memory
+
+-  Write to and draw one terminal without holding up the others
 
 **Terminal**
 
