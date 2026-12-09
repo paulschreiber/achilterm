@@ -156,6 +156,9 @@ SESSION_LIMITS = range(1, 10000)
 # and the most input kept for a command that isn't reading it.
 MAX_REQUEST = 2**20
 MAX_INPUT = 4 * 2**20
+# Replies to a program's questions are dropped while more input than this waits
+# for it, so that output full of questions can't use up the room for typing.
+REPLY_ROOM = 4096
 # The TCP ports the server can be given; 0 picks a free one.
 PORTS = range(65536)
 # Give up on a request after this many seconds of silence, whether or not any of
@@ -339,6 +342,8 @@ class Terminal:
         # Output arrives in arbitrary chunks, which can split a character, and
         # programs may write bytes that aren't UTF-8.
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        # replies due to the program, which a reset doesn't discard
+        self.outbuf = ""
         self.init()
         self.reset()
 
@@ -434,7 +439,6 @@ class Terminal:
         self.buf = ""
         # in a title or other string, whose text is ignored
         self.in_string = False
-        self.outbuf = ""
         self.last_html = ""
 
     def peek(self, y1, x1, y2, x2):
@@ -1183,7 +1187,7 @@ class Multiplex:
             term.write(data)
             proc["output"].set()
             reply = term.read()
-            if reply:
+            if reply and len(proc["input"]) <= REPLY_ROOM:
                 self.proc_write(key, reply)
         except Exception:
             # A fault in one terminal mustn't stop the others.
