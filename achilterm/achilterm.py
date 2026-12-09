@@ -78,6 +78,8 @@ MAX_CONNECTIONS = 128
 # and up to 100 headers are read, which together would let each connection hold
 # megabytes.
 MAX_HEAD = 2**16
+# How much of a request is read at a time. Python's own default has varied.
+READ_SIZE = 8192
 # Signals that stop the server.
 STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 # Names a request may use for this server. Refusing others stops a website from
@@ -343,7 +345,7 @@ class RequestReader(io.RawIOBase):
         self.timeout = timeout
         self.deadline = time.monotonic() + deadline
         # how much more may arrive before the headers have been read, or None
-        self.head_room = MAX_HEAD + io.DEFAULT_BUFFER_SIZE
+        self.head_room = MAX_HEAD + READ_SIZE
 
     def readable(self):
         return True
@@ -373,7 +375,7 @@ class RequestHandler(WSGIRequestHandler):
         super().setup()
         self.rfile.close()
         self.reader = RequestReader(self.connection, self.timeout, self.deadline)
-        self.rfile = io.BufferedReader(self.reader)
+        self.rfile = io.BufferedReader(self.reader, READ_SIZE)
 
         send = self.wfile.write
 
