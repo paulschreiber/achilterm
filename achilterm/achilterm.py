@@ -751,14 +751,16 @@ def main():
     )
     args = parser.parse_args()
     handler_class = RequestHandler if args.log else NoLogWSGIRequestHandler
-    # What isn't requests, as how a terminal's command ended, goes to stderr the
-    # way that requests are logged, with the date inside brackets. There's one line
-    # for each terminal, so it isn't left out with the requests, which make many.
-    logging.basicConfig(
-        level=logging.INFO,
-        format="[%(asctime)s] %(message)s",
-        datefmt="%d/%b/%Y %H:%M:%S",
+    # How a terminal's command ended is logged to stderr the way that requests are,
+    # with the date inside brackets. There's one line for each terminal, so it isn't
+    # left out with the requests, which make many.
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter("[%(asctime)s] %(message)s", "%d/%b/%Y %H:%M:%S")
     )
+    package_logger = logging.getLogger("achilterm")
+    package_logger.addHandler(handler)
+    package_logger.setLevel(logging.INFO)
     # Close the terminals when stopped, as by Ctrl-C, kill or closing the terminal
     # running the server, unless a signal is meant to be ignored, as hangups are
     # under nohup. Block these signals before starting any threads, which inherit
