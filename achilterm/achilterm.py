@@ -1088,9 +1088,12 @@ class Multiplex:
                 proc["input"].clear()  # what the command never read
                 self.last_screens[key] = proc
                 # Ended terminals don't count towards the limit, so limit these
-                # too, forgetting the oldest.
+                # too, forgetting the oldest that its page has had, or else the
+                # oldest.
                 while len(self.last_screens) > self.max_sessions:
-                    del self.last_screens[next(iter(self.last_screens))]
+                    screens = self.last_screens
+                    sent = (k for k in screens if screens[k]["sent"])
+                    del screens[next(sent, next(iter(screens)))]
             with contextlib.suppress(OSError):
                 os.close(proc["fd"])
             with contextlib.suppress(OSError):
@@ -1378,8 +1381,8 @@ class AchilTerm:
                     # The page shows this, and doesn't keep asking.
                     refused = refuse(
                         409,
-                        "Too many terminals are open. Exit one, or wait a few "
-                        "minutes for closed ones to end, then reload.",
+                        "Too many terminals are open. Exit one, or wait for closed "
+                        "ones to time out, then reload.",
                     )
                     return refused(environ, start_response)
                 if session is None:

@@ -183,7 +183,7 @@ def test_limits():
             assert app.multi.proc_write(session, "x" * (MAX_INPUT - 1))
             response = post(app, session, "xx")
             assert response.status_code == 429, response.status
-        assert len(app.multi.proc[session]["input"]) == MAX_INPUT - 1
+            assert len(app.multi.proc[session]["input"]) == MAX_INPUT - 1
 
         # Only so many ended terminals' screens are kept, the latest ones.
         with app.multi.lock:
