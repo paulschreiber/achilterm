@@ -462,19 +462,23 @@ def main():
         "-c",
         "--command",
         dest="cmd",
-        help="set the command (default: /bin/login or ssh localhost)",
+        help="set the command (default: /bin/login when run as root, otherwise "
+        "ssh localhost); with this option there is no login, so anyone who can "
+        "reach Achilterm can use the command",
     )
     parser.add_argument(
         "-l",
         "--log",
         action="store_true",
-        help="log requests to stderr (default: quiet mode)",
+        help="log requests to stderr (default: quiet)",
     )
     parser.add_argument(
         "-i",
         "--index",
         dest="index_file",
-        help="default index file (default: achilterm.html)",
+        help="serve this file as the main page in place of the bundled "
+        "achilterm.html; in it, %%(width)s and %%(height)s are replaced by the "
+        "terminal size, and a literal percent sign is written %%%%",
     )
     parser.add_argument(
         "-w",
