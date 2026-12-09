@@ -59,7 +59,9 @@ logins in progress allows).
 \fB\-\-max\-sessions\-per\-client\fR=\fIMAX_SESSIONS_PER_CLIENT\fR
 The most terminals open for one client (default: 3). This applies behind a
 proxy, where a client is the last address that the proxy adds to the
-X\-Forwarded\-For header, as Apache does. Someone who uses the server directly
+X\-Forwarded\-For header, as Apache does, or for IPv6, the network of 2**64
+addresses that holds it. A value that is not an address counts as one client
+for everyone who has such a value. Someone who uses the server directly
 has no such address, and isn't held to it. A client can also start at most 6
 terminals a minute.
 .TP

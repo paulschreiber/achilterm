@@ -320,6 +320,9 @@ def test_forwarded_header_names():
             headers = real + f"X_Forwarded_For: {other}\r\n"
             assert raw_post(port, headers) == 409, other
         assert raw_post(port, "X-Forwarded-For: 198.51.100.2\r\n") == 200
+        # Names that wsgiref gives a CGI variable stay out of the headers.
+        headers = "Content_Type: text/plain\r\nX-Forwarded-For: 198.51.100.3\r\n"
+        assert raw_post(port, headers) == 200
     finally:
         errors = terminate(server)[1].decode()
     assert "Traceback" not in errors, errors
