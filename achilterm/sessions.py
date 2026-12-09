@@ -222,6 +222,10 @@ class Multiplex:
                     cmd += ["-oPreferredAuthentications=keyboard-interactive,password"]
                     cmd += ["-oNoHostAuthenticationForLocalhost=yes"]
                     cmd += ["-oLogLevel=FATAL"]
+                    # Nothing to forward, and no ~ commands: the person is only
+                    # to log in, whatever else the server's ssh would let them do.
+                    cmd += ["-e", "none", "-oClearAllForwardings=yes"]
+                    cmd += ["-oForwardAgent=no", "-oForwardX11=no"]
                     cmd += ["-F/dev/null", "-l", login, "localhost"]
                 else:
                     os._exit(0)

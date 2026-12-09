@@ -251,3 +251,25 @@ def test_login_timeout():
         screens = screens_until_ended(app, session)
         assert any("Login timed out." in screen for screen in screens), screens
         assert wait_until(lambda: not app.multi.proc)
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root gets /bin/login, not ssh")
+def test_ssh_command(tmp_path):
+    """The terminal's own login runs ssh for the name typed, without forwarding."""
+    fake = tmp_path / "ssh"
+    fake.write_text(
+        '#!/bin/sh\nfor arg; do echo "arg:$arg"; done; echo end; sleep 30\n'
+    )
+    fake.chmod(0o755)
+    path = f"{tmp_path}:{os.environ.get('PATH', os.defpath)}"
+    with mock.patch.dict(os.environ, {"PATH": path}), running_app() as app:
+        session = new_app_session(app)
+        app_expect(app, session, "", "login: ", f=1)
+        screen = app_expect(app, session, "alice\r", "end")
+        shown = screen_text(screen).partition("end")[0].split("arg:")[1:]
+        args = [arg.strip() for arg in shown]
+        assert args[-3:] == ["-l", "alice", "localhost"], args
+        for option in ("-oClearAllForwardings=yes", "-oForwardAgent=no"):
+            assert option in args, args
+        assert args[args.index("-e") + 1] == "none", args
+        assert "-F/dev/null" in args, args
