@@ -47,33 +47,46 @@ jobs:
         run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
   run-tests:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        # One version is enough to find differences between the systems.
-        include:
-          - os: macos-latest
-            python-version: "3.14"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: $/.github/actions/test-package
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Build the package
-        run: |
-          uv build
-          uv run --locked --only-group release twine check --strict dist/*
-      - name: Install the wheel and test it
-        run: |
-          uv venv /tmp/venv
-          uv pip install --python /tmp/venv dist/*.whl --group "$GITHUB_WORKSPACE/pyproject.toml:test"
-          cd /tmp
-          /tmp/venv/bin/python -m pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests"
+
+  # One version is enough to find differences between the systems. GitHub's macOS
+  # runners are sometimes never given to a job, so a failure there only counts
+  # while the repository variable MACOS_BLOCKING is "true": set it to make this
+  # required, and unset it to make it advisory. It is one job or the other, so
+  # that the required check never waits for a runner that may not come.
+  run-tests-macos:
+    if: ${{ vars.MACOS_BLOCKING == 'true' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/test-package
+        with:
+          python-version: "3.14"
+
+  run-tests-macos-advisory:
+    if: ${{ vars.MACOS_BLOCKING != 'true' }}
+    continue-on-error: true
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/test-package
+        with:
+          python-version: "3.14"
 
   js-tests:
     runs-on: ubuntu-latest
@@ -88,16 +101,20 @@ jobs:
         run: node --test "tests/js/*.test.js"
 
   # The check that main requires. A skipped job would count as passing, so this
-  # one always runs, and fails unless every test passed.
+  # one always runs, and fails unless every test passed. The macOS job is skipped
+  # only while it is advisory.
   test:
-    needs: [run-tests, js-tests]
+    needs: [run-tests, run-tests-macos, js-tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Check the test results
         env:
           PYTHON: ${{ needs.run-tests.result }}
+          MACOS: ${{ needs.run-tests-macos.result }}
           JAVASCRIPT: ${{ needs.js-tests.result }}
+          BLOCKING: ${{ vars.MACOS_BLOCKING }}
         run: |
-          echo "Python: $PYTHON, JavaScript: $JAVASCRIPT"
+          echo "Python: $PYTHON, macOS: $MACOS, JavaScript: $JAVASCRIPT"
           test "$PYTHON" = success && test "$JAVASCRIPT" = success
+          if test "$BLOCKING" = true; then test "$MACOS" = success; fi

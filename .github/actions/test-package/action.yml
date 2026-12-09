@@ -1,0 +1,26 @@
+name: Build and test the package
+description: Build the package, check it, and run the tests against the installed wheel.
+
+inputs:
+  python-version:
+    description: The Python version to test with
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Build the package
+      shell: bash
+      run: |
+        uv build
+        uv run --locked --only-group release twine check --strict dist/*
+    - name: Install the wheel and test it
+      shell: bash
+      run: |
+        uv venv /tmp/venv
+        uv pip install --python /tmp/venv dist/*.whl --group "$GITHUB_WORKSPACE/pyproject.toml:test"
+        cd /tmp
+        /tmp/venv/bin/python -m pytest -p no:cacheprovider "$GITHUB_WORKSPACE/tests"
