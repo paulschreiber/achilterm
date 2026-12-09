@@ -414,7 +414,16 @@ class AchilTerm:
         return None
 
     def __call__(self, environ, start_response):
-        return self.respond(webob.Request(environ))(environ, start_response)
+        res = self.respond(webob.Request(environ))
+        # The type is what the server says it is, and what a terminal shows isn't
+        # kept by the browser or passed on to other sites through a link. A Server
+        # header here replaces the one that names the Python version.
+        res.headers["X-Content-Type-Options"] = "nosniff"
+        res.headers["Referrer-Policy"] = "no-referrer"
+        res.headers["Server"] = "achilterm"
+        if environ.get("PATH_INFO", "").endswith("/u"):
+            res.headers["Cache-Control"] = "no-store"
+        return res(environ, start_response)
 
     def respond(self, req):
         # Not req.path_info, which fails on a path that isn't UTF-8.

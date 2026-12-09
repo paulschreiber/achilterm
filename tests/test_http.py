@@ -91,6 +91,13 @@ def test_access():
         # Other websites may not frame the page.
         with urllib.request.urlopen(base, timeout=10) as response:
             assert response.headers["X-Frame-Options"] == "SAMEORIGIN"
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
+            assert response.headers["Referrer-Policy"] == "no-referrer"
+            # not the Python version
+            assert response.headers["Server"] == "achilterm"
+            assert "Cache-Control" not in response.headers
+        headers, _ = exchange(url, terminal_query(session))
+        assert headers["Cache-Control"] == "no-store"
     finally:
         errors = terminate(server)[1].decode()
     assert "Traceback" not in errors, errors
