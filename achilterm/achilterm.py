@@ -26,17 +26,14 @@ import argparse
 import array
 import codecs
 import collections
-import concurrent.futures
 import contextlib
 import dataclasses
-import decimal
 import fcntl
 import functools
 import gzip
 import html
 import io
 import logging
-import numbers
 import os
 import pty
 import re
@@ -939,10 +936,7 @@ class Multiplex:
     def __init__(
         self, cmd=None, timeout=DEFAULT_TIMEOUT, max_sessions=DEFAULT_MAX_SESSIONS
     ):
-        # Checked now, as a wrong type would later stop all terminal output.
-        number = isinstance(timeout, (numbers.Real, decimal.Decimal))
-        # A NaN isn't equal to itself, and comparing a Decimal one fails.
-        if not number or timeout != timeout or not timeout > 0:  # noqa: PLR0124
+        if not timeout > 0:  # also false for a NaN
             raise ValueError("timeout must be a positive number of seconds")
         self.cmd = cmd
         self.timeout = timeout
@@ -966,31 +960,9 @@ class Multiplex:
         self.alive = True
         self.thread.start()
 
-    def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT):
-        """Start a terminal and return its session ID, or None while stopping.
-
-        Don't call this while holding the lock, which another thread may need.
-        """
-        # Python runs signal handlers only on the main thread. Starting the
-        # terminal on another one means that a handler that raises can't leave a
-        # process that was never recorded.
-        if threading.current_thread() is not threading.main_thread():
-            return self.start_terminal(w, h)
-        started = concurrent.futures.Future()
-
-        def start():
-            try:
-                started.set_result(self.start_terminal(w, h))
-            except BaseException as error:  # noqa: BLE001 (raised by the caller)
-                started.set_exception(error)
-
-        threading.Thread(target=start).start()
-        # If a handler raises while waiting, the terminal that nobody was given
-        # is closed when it expires.
-        return started.result()
-
     @synchronized
-    def start_terminal(self, w, h):
+    def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT):
+        """Start a terminal and return its session ID, or None while stopping."""
         if not self.alive:
             return None
         if len(self.proc) >= self.max_sessions:
@@ -1148,11 +1120,6 @@ class Multiplex:
                 collected = os.waitpid(pid, os.WNOHANG)[0] != 0
             except ChildProcessError:
                 collected = True  # earlier, or by something else
-            # Also collect the rest of the group, if orphans come to this process,
-            # as when it's the first in a container.
-            with contextlib.suppress(ChildProcessError):
-                while ended := os.waitpid(-pid, os.WNOHANG)[0]:
-                    collected = collected or ended == pid
             # The command leads a process group, holding what it started. The
             # group's number isn't used again while anything is left in it.
             try:

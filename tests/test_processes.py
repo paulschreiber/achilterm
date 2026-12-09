@@ -1,5 +1,3 @@
-import contextlib
-import ctypes
 import fcntl
 import functools
 import os
@@ -35,24 +33,8 @@ from helpers import (
 
 def test_processes():
     """Closed terminals leave no processes behind, even ones that won't end."""
-    with adopting_orphans(), mock.patch("achilterm.achilterm.KILL_DELAY", 1):
+    with mock.patch("achilterm.achilterm.KILL_DELAY", 1):
         check_cleanup()
-
-
-@contextlib.contextmanager
-def adopting_orphans():
-    """Have orphans come to this process, as they do to the first in a container,
-    so that they must be collected too. Only Linux can ask for that."""
-    if sys.platform != "linux":
-        yield
-        return
-    prctl = ctypes.CDLL(None).prctl
-    set_child_subreaper = 36
-    assert prctl(set_child_subreaper, 1, 0, 0, 0) == 0
-    try:
-        yield
-    finally:
-        prctl(set_child_subreaper, 0, 0, 0, 0)
 
 
 def check_cleanup():
