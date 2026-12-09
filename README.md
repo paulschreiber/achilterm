@@ -257,6 +257,9 @@ The first release of ``achilterm-ng``.
 
 -  Requests for host names other than localhost need ``--allow-host``
 
+-  A page that is closed ends its terminal at once, and not after the timeout
+   (unless the browser keeps the page to show again)
+
 -  The log names the address that a proxy reports in ``X-Forwarded-For``, and
    the address that connected
 

@@ -264,6 +264,11 @@ class Multiplex:
                 events |= selectors.EVENT_WRITE
             selector.register(proc.fd, events, key)
 
+    @synchronized
+    def close(self, key):
+        """End a session whose page has gone, if it's still running."""
+        self.proc_close(key, "because the page was closed")
+
     def proc_close(self, key, reason=None, keep_screen=False):
         """End a session. Its page is told the reason, if one is given, after
         receiving the last screen, if that's to be kept."""

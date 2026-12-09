@@ -253,6 +253,27 @@ def test_forwarded_address_forms():
         assert forwarded_address(value) == address, value
 
 
+def test_closing_a_session():
+    """A page that is going away ends its terminal, and frees its place."""
+    with running_app("sleep 30", max_per_client=1) as app:
+        response = started_by(app, "198.51.100.1")
+        session = response.headers["X-Achilterm-Session"]
+        assert started_by(app, "198.51.100.1").status_code == 409
+        # A request for a terminal that isn't there, or no terminal, starts none.
+        for named in ("0" * 32, ""):
+            closing = post(app, named, x=1)
+            assert closing.status_code == 204, closing.status
+        assert len(app.multi.proc) == 1
+        closing = post(app, session, x=1)
+        assert closing.status_code == 204, closing.status
+        assert not app.multi.proc
+        assert app.multi.close_reasons[session].endswith("the page was closed")
+        assert started_by(app, "198.51.100.1").status_code == 200
+        # Only a request from a page is believed.
+        request = webob.Request.blank("/u", POST=terminal_query(session, x=1))
+        assert request.get_response(app).status_code == 403
+
+
 def test_per_client_limits():
     """One client can't take every terminal, or start them in a flood."""
     # The address that counts is the last one the proxy added, not one sent by

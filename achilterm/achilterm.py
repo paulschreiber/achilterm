@@ -300,6 +300,10 @@ class AchilTerm:
         """Send a page's keys to its terminal, and return the screen."""
         session = req.POST["s"]
         k = req.POST.get("k", "")
+        if req.POST.get("x"):
+            # The page is gone.
+            self.multi.close(session)
+            return webob.Response(status=204)
         if not session:
             # A page that names no session is new, and gets a terminal.
             try:
