@@ -230,7 +230,7 @@ Use strong passwords on every account that can log in over SSH.
 Changelog
 ---------
 
-### 0.30 (November 2026)
+### 0.30 (December 2026)
 
 -  Publish as ``achilterm-ng``
 
