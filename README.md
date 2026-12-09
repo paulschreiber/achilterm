@@ -129,6 +129,11 @@ Create the user, install the unit and start it:
     $ sudo systemctl daemon-reload
     $ sudo systemctl enable --now achilterm
 
+The unit limits the service's files, processes, memory and access to the
+system. Terminals log in through SSH, which runs outside it. If you use ``-c``
+with a command that needs more, relax ``ProtectSystem``, ``ProtectHome`` or
+``CapabilityBoundingSet`` in the unit.
+
 The unit expects ``/usr/local/bin/achilterm``. If yours is elsewhere, change
 ``ExecStart``. To see errors:
 
@@ -239,6 +244,9 @@ The first release of ``achilterm-ng``.
    (not ``Terminal_ctor`` or ``window.achilterm``), which returns nothing
 
 -  Requests for host names other than localhost need ``--allow-host``
+
+-  The server serves at most 128 connections at once, and refuses a request
+   whose start line and headers add up to more than 64 kB
 
 -  At most 10 terminals are open at once, and 3 for one client (see
    ``--max-sessions`` and ``--max-sessions-per-client``), and a

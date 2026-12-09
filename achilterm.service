@@ -11,6 +11,28 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/local/bin/achilterm --port=8022
 Restart=on-failure
 NoNewPrivileges=yes
+# Limits, so that a flood of connections or terminals can't use up the machine.
+LimitNOFILE=1024
+TasksMax=256
+MemoryMax=1G
+# Terminals log in through SSH, which runs outside this service, so little
+# access is needed. Remove ProtectHome and ProtectSystem if you use the -c option
+# for commands that need to read or write elsewhere.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target

@@ -7,19 +7,27 @@ import re
 import resource
 import select
 import signal
+import socket
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from importlib.metadata import version
 from unittest import mock
+from wsgiref.simple_server import make_server
 
 import pytest
 import webob
 
-from achilterm.achilterm import AchilTerm, RequestHandler, ThreadingWSGIServer
+from achilterm.achilterm import (
+    AchilTerm,
+    NoLogWSGIRequestHandler,
+    RequestHandler,
+    ThreadingWSGIServer,
+)
 from helpers import (
     COMMAND,
     announced_address,
@@ -197,6 +205,50 @@ def test_background_output():
         os.kill(pid, signal.SIGKILL)
         os.close(fd)
         os.waitpid(pid, 0)
+
+
+def test_connection_and_header_limits():
+    """Stalled connections and large headers can't use up the server."""
+    with (
+        mock.patch("achilterm.achilterm.MAX_CONNECTIONS", 2),
+        running_app("sleep 30") as app,
+        make_server(
+            "127.0.0.1",
+            0,
+            app,
+            server_class=ThreadingWSGIServer,
+            handler_class=NoLogWSGIRequestHandler,
+        ) as server,
+    ):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = server.server_address
+
+        def ask(sent):
+            with socket.create_connection(address, timeout=10) as link:
+                link.sendall(sent)
+                return link.recv(100)
+
+        # Two connections that send nothing hold all the room.
+        with (
+            socket.create_connection(address),
+            socket.create_connection(address),
+        ):
+            assert wait_until(lambda: server.free._value == 0)
+            assert ask(b"GET / HTTP/1.0\r\n\r\n")[:12] == b"HTTP/1.0 503"
+        assert wait_until(lambda: server.free._value == 2)
+        assert ask(b"GET / HTTP/1.0\r\n\r\n")[:12] == b"HTTP/1.0 403"
+
+        # A request with more headers than allowed is dropped without a reply.
+        headers = b"".join(b"X-%d: %s\r\n" % (n, b"a" * 60000) for n in range(3))
+        assert ask(b"POST /u HTTP/1.0\r\n" + headers + b"\r\n") == b""
+        assert wait_until(lambda: server.free._value == 2)
+        # while a large body is fine
+        page = b"s=&w=80&h=25&k=" + b"a" * 200000
+        head = b"POST /u HTTP/1.0\r\nHost: 127.0.0.1:%d\r\nX-Achilterm: 1\r\n"
+        head += b"Content-Type: application/x-www-form-urlencoded\r\n"
+        head += b"Content-Length: %d\r\n\r\n"
+        sent = head % (address[1], len(page)) + page
+        assert ask(sent)[:12] == b"HTTP/1.0 200"
 
 
 def test_many_descriptors():
