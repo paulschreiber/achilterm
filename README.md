@@ -242,11 +242,11 @@ address instead. ``ssh`` exits with status 255 when it gives up on a login:
 
     [28/Dec/2026 21:04:11] Terminal for 203.0.113.7 ended with status 255 after 9 s
 
-A terminal that this server closes, because its page closed or went away, is
-logged without a status, as ``ssh`` also exits with 255 when it is ended while
-logged in:
+A terminal that this server closes, because its page closed or went away or the
+server stopped, is logged without a status, as ``ssh`` also exits with 255 when it
+is ended while logged in:
 
-    [28/Dec/2026 21:04:20] Terminal for 203.0.113.7 was closed after 9 s
+    [28/Dec/2026 21:04:20] Terminal for 203.0.113.7 was closed after 9 s because the page was closed
 
 A filter for the first, in ``/etc/fail2ban/filter.d/achilterm.conf``:
 
@@ -266,8 +266,9 @@ and a jail that reads the journal of the service that runs Achilterm:
 Each terminal allows a few password attempts, so 3 failed terminals are about 9
 guesses. This catches those who leave ``ssh`` to give up, not someone who closes
 the page after each guess, which is limited only by the starts a minute above
-(use ``Terminal for <HOST> was closed after`` with a larger ``maxretry`` to count
-those too, which also counts people who close a page they are done with). The
+(a rule for ``Terminal for <HOST> was closed after`` with a larger ``maxretry``
+counts those too, but also people who close a page that they are done with, and
+every terminal when the server stops). The
 status is also 255 when ssh can't reach the server or the connection is lost, and
 when someone who logged in ends their session with ``exit 255``, which blocks only
 themselves. With ``--command``, the status is the command's own. As the address comes

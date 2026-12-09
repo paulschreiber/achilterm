@@ -294,7 +294,22 @@ def test_end_is_logged(caplog):
         app_expect(app, session, "", "ready")
         post(app, session, x="1")
         assert wait_until(lines), "nothing was logged"
-        assert re.fullmatch(r"Terminal for - was closed after \d+ s", lines()[0])
+        assert re.fullmatch(
+            r"Terminal for - was closed after \d+ s because the page was closed",
+            lines()[0],
+        )
         # Not logged again when it has been collected.
         assert wait_until(lambda: not app.multi.ending)
         assert len(lines()) == 1
+
+
+def test_close_of_terminal_is_not_a_status(caplog):
+    caplog.set_level(logging.INFO, logger="achilterm.sessions")
+    # A command that closes its terminal and goes on is hung up on, which isn't
+    # a status that says how it ended.
+    with running_app("exec 0<&- 1>&- 2>&-; sleep 60") as app:
+        assert post(app).status_code == 200
+        assert wait_until(
+            lambda: any(" was closed after " in m for m in caplog.messages), seconds=8
+        ), caplog.messages
+        assert not any("status" in m for m in caplog.messages)

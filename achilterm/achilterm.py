@@ -28,7 +28,9 @@ import gzip
 import io
 import ipaddress
 import logging
+import logging.handlers
 import os
+import queue
 import re
 import signal
 import socket
@@ -753,14 +755,18 @@ def main():
     handler_class = RequestHandler if args.log else NoLogWSGIRequestHandler
     # How a terminal's command ended is logged to stderr the way that requests are,
     # with the date inside brackets. There's one line for each terminal, so it isn't
-    # left out with the requests, which make many.
+    # left out with the requests, which make many. Another thread writes them, so
+    # that a stderr that nobody reads stops no terminal.
     handler = logging.StreamHandler()
     handler.setFormatter(
         logging.Formatter("[%(asctime)s] %(message)s", "%d/%b/%Y %H:%M:%S")
     )
+    log_queue = queue.SimpleQueue()
+    log_writer = logging.handlers.QueueListener(log_queue, handler)
     package_logger = logging.getLogger("achilterm")
-    package_logger.addHandler(handler)
+    package_logger.addHandler(logging.handlers.QueueHandler(log_queue))
     package_logger.setLevel(logging.INFO)
+    package_logger.propagate = False  # not also to a root logger set up by others
     # Close the terminals when stopped, as by Ctrl-C, kill or closing the terminal
     # running the server, unless a signal is meant to be ignored, as hangups are
     # under nohup. Block these signals before starting any threads, which inherit
@@ -772,6 +778,7 @@ def main():
     # In the background of a terminal set to "tostop", writing to it would
     # suspend the server.
     signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    log_writer.start()  # after the signals are blocked, which it inherits
     at = AchilTerm(
         args.cmd,
         index_file=args.index_file,
@@ -815,3 +822,4 @@ def main():
     finally:
         at.multi.die()
         at.multi.thread.join()
+        log_writer.stop()  # writing what is left
