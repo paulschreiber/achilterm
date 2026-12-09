@@ -86,6 +86,18 @@ test("pressing a button ends the wait that follows Option-N", async () => {
   }
 });
 
+test("Enter on a link follows it instead of being sent", async () => {
+  const page = await loadPage().start();
+  let blurred = 0;
+  const link = { tagName: "A", blur: () => blurred++ };
+  assert.equal(page.keypress({ key: "Enter", charCode: 13, target: link }).prevented, false);
+  page.clickOn(link);
+  assert.equal(blurred, 1);
+  // A link only takes Enter, so a space is typed.
+  page.type(" ", link);
+  assert.equal(page.next().fields.k, " ");
+});
+
 test("keys that aren't handled are left to the browser", async () => {
   const page = await loadPage().start();
   for (const key of [{ key: "a" }, { key: "c", metaKey: true }]) {

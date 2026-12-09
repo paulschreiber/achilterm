@@ -369,18 +369,24 @@ achilterm.Terminal = function (id, width, height) {
     queue(k);
   }
 
-  // Enter or Space is being held down after pressing a button.
+  // Enter or Space is being held down after pressing a button or link.
   let pressing = false;
 
-  // Whether a key is for a button that has the focus, as from a screen reader.
-  function presses_button(ev) {
+  function is_link(element) {
+    return element?.tagName === "A";
+  }
+
+  // Whether a key is for a button or link that has the focus, as from a screen
+  // reader.
+  function presses_control(ev) {
     if (!["Enter", " "].includes(ev.key)) {
       return false;
     }
-    if (ev.target === opt_color || ev.target === opt_paste) {
+    const link = ev.key === "Enter" && is_link(ev.target);
+    if (ev.target === opt_color || ev.target === opt_paste || link) {
       pressing = true;
     } else if (pressing && ev.repeat) {
-      // The button gave up the focus, but the repeats aren't for the terminal.
+      // It gave up the focus, but the repeats aren't for the terminal.
       ev.preventDefault();
     } else {
       pressing = false;
@@ -392,7 +398,7 @@ achilterm.Terminal = function (id, width, height) {
   // to the browser, and characters then arrive as keypress events.
   function keydown(ev) {
     // A refused page leaves every key to the browser, so it can be reloaded.
-    if (refused || presses_button(ev)) {
+    if (refused || presses_control(ev)) {
       return;
     }
     if (ev.metaKey) {
@@ -449,7 +455,7 @@ achilterm.Terminal = function (id, width, height) {
   function keypress(ev) {
     if (
       refused ||
-      presses_button(ev) ||
+      presses_control(ev) ||
       ev.metaKey ||
       ((ev.ctrlKey || ev.altKey) && !is_altgr(ev))
     ) {
@@ -466,6 +472,14 @@ achilterm.Terminal = function (id, width, height) {
   // Option-N.
   function forget_tilde() {
     tilde = false;
+  }
+
+  // A followed link, which opens elsewhere, gives up the focus too, so that the
+  // next Enter is typed.
+  function release_link(ev) {
+    if (is_link(ev.target)) {
+      ev.target.blur();
+    }
   }
 
   // Reloading or coming back starts a new terminal, so have the browser ask
@@ -493,6 +507,7 @@ achilterm.Terminal = function (id, width, height) {
     // last one gets the keys.
     document.onkeypress = keypress;
     document.onkeydown = keydown;
+    document.addEventListener("click", release_link);
     window.addEventListener("beforeunload", confirm_leaving);
     window.addEventListener("blur", forget_tilde);
     window.addEventListener("mousedown", forget_tilde);
