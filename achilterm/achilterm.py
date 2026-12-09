@@ -75,8 +75,8 @@ REPLY_PIECE = 65536
 # this is far more than the terminals allowed; others are refused, not queued.
 MAX_CONNECTIONS = 128
 # The most a request's start line and headers may add up to, with up to one
-# read of the body after them, so a little over 72 kB. A request line or header is
-# also limited to 64 kB, and up to 100 headers are read, which together would let
+# read of the body after them, so 72 KiB. A request line or header is also
+# limited to 64 KiB, and up to 100 headers are read, which together would let
 # each connection hold megabytes.
 MAX_HEAD = 2**16
 # How much of a request is read at a time. Python's own default has varied.
