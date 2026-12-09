@@ -366,7 +366,7 @@ def test_wide_characters():
     # either half.
     for column in (1, 2):
         screen = lines(f"{wide}{wide}\x1b[{column}G")[2]
-        assert f'<span class="f7 b1 w">{wide}</span>' in screen, screen
+        assert f'<span class="f7 b1 c w">{wide}</span>' in screen, screen
         assert f'<span class="f7 b0 w">{wide}</span>' in screen, screen
 
     # The request for a colored form is dropped from a one-cell character.

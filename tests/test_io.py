@@ -93,5 +93,5 @@ def test_shared_server(server):
             "end14",
         )
         assert f"<{text}>" in screen_text(screen), screen
-        colors = set(re.findall(r'class="f(\d+) b(\d+)"', screen))
+        colors = set(re.findall(r'class="f(\d+) b(\d+)', screen))
         assert colors <= {("7", "0"), ("7", "1")}, colors

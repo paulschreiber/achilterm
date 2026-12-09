@@ -1,8 +1,8 @@
 const achilterm = {};
 achilterm.Terminal = function (id, width, height) {
-  // The fields sent with every request. c asks for colors. s is the session ID:
-  // while it's empty, the server starts a new session and returns its ID.
-  const params = new URLSearchParams({ s: "", w: width, h: height, c: 1 });
+  // The fields sent with every request. s is the session ID: while it's empty,
+  // the server starts a new session and returns its ID.
+  const params = new URLSearchParams({ s: "", w: width, h: height });
   let timeout;
   // typed or pasted, and not yet sent
   let keybuf = "";
@@ -10,8 +10,6 @@ achilterm.Terminal = function (id, width, height) {
   // the server accepts.
   const piece = 65536;
   let sending = false;
-  // something was typed or changed that the next request is to carry
-  let pending = false;
   // retrying after a lost connection, or refused by the server for good
   let retrying = false;
   let refused = false;
@@ -60,10 +58,12 @@ achilterm.Terminal = function (id, width, height) {
     forget_tilde();
   }
 
-  // Whether to ask for colors, shown by the Colors button.
+  // Whether to show colors, shown by the Colors button. Without them, the page's
+  // style sheet shows every color alike, except the cursor's.
   function set_color(on) {
     opt_color.className = on ? "on" : "off";
     opt_color.ariaPressed = String(on);
+    dterm.classList.toggle("mono", !on);
   }
 
   function do_color(event) {
@@ -74,13 +74,7 @@ achilterm.Terminal = function (id, width, height) {
     set_color(opt_color.className === "off");
     // after the change, so that a screen reader hears the new state
     release(opt_color);
-    if (opt_color.className === "on") {
-      params.set("c", 1);
-    } else {
-      params.delete("c");
-    }
     notice(`Color ${opt_color.className}`);
-    update_soon();
   }
 
   function do_paste(event) {
@@ -167,7 +161,6 @@ achilterm.Terminal = function (id, width, height) {
       rmax = 50;
     }
     keybuf = keybuf.slice(end);
-    pending = keybuf !== "";
     // After a lost response, ask for the whole screen again.
     if (retrying) {
       params.set("f", 1);
@@ -203,7 +196,7 @@ achilterm.Terminal = function (id, width, height) {
       sending = false;
       // Anything typed or changed while waiting for this reply
       // goes at once.
-      timeout = window.setTimeout(update, pending ? 1 : rmax);
+      timeout = window.setTimeout(update, keybuf ? 1 : rmax);
     } else if (!unnamed && ([0, 200, 408, 429].includes(status) || status >= 500)) {
       // The server or the connection may only be away briefly. Sending
       // part of what was typed could run the wrong command, so drop it.
@@ -232,7 +225,6 @@ achilterm.Terminal = function (id, width, height) {
   // Sends the next request now, or as soon as the reply to the last one arrives.
   // While reconnecting, requests keep to their slower pace.
   function update_soon() {
-    pending = true;
     if (!sending && !retrying) {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(update, 1);

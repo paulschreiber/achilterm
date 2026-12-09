@@ -355,4 +355,4 @@ def test_page_and_files(server):
     assert robots == "User-agent: *\nDisallow: /\n", robots
 
     # Keystrokes must not be accepted in an address, which may be logged.
-    assert status(f"{server.base}u?s=get&w=80&h=25&c=1&k=x") == 405
+    assert status(f"{server.base}u?s=get&w=80&h=25&k=x") == 405

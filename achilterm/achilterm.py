@@ -760,18 +760,19 @@ class Terminal:
         self.outbuf = ""
         return b
 
-    def dumphtml(self, color=1):
+    def dumphtml(self):
         h = self.height
         w = self.width
         r = ""
         span = []
-        span_bg, span_fg = -1, -1
+        # the colors and whether the cursor is on the cell of the span being built
+        span_bg, span_fg, span_cursor = -1, -1, False
         cursor = self.cy * w + self.cx
         if self.is_second_half(cursor):
             cursor -= 1
 
         def tag(text, extra=""):
-            classes = f"f{span_fg:d} b{span_bg:d}{extra}"
+            classes = f"f{span_fg:d} b{span_bg:d}{' c' if span_cursor else ''}{extra}"
             return f'<span class="{classes}">{html.escape(text)}</span>'
 
         def flush():
@@ -783,15 +784,12 @@ class Terminal:
             colors, c = divmod(self.scr[i], 1 << CHAR_BITS)
             # A wide character's second half is shown along with its first.
             if c != SECOND_HALF:
-                if color:
-                    bg, fg = divmod(colors, 256)
-                else:
-                    bg, fg = 0, 7
+                bg, fg = divmod(colors, 256)
                 if i == cursor:
                     bg, fg = 1, 7
-                if bg != span_bg or fg != span_fg:
+                if (bg, fg, i == cursor) != (span_bg, span_fg, span_cursor):
                     r += flush()
-                    span_bg, span_fg = bg, fg
+                    span_bg, span_fg, span_cursor = bg, fg, i == cursor
                 text = chr(c) if c < FIRST_CLUSTER else self.cell_text(c)
                 if i % w < w - 1 and self.is_second_half(i + 1):
                     # a span of its own, two cells wide
@@ -1261,7 +1259,7 @@ class Multiplex:
                 proc.input.clear()
 
     @synchronized
-    def dump(self, key, color=1, full=False):
+    def dump(self, key, full=False):
         """The screen to send a session's page, or False if it has ended."""
         proc = self.proc.get(key)
         if proc is None:
@@ -1278,7 +1276,7 @@ class Multiplex:
             term = proc.term
             if full:
                 term.last_html = ""  # send the screen even if it hasn't changed
-            return term.dumphtml(color)
+            return term.dumphtml()
         except Exception:
             logger.exception("Closing a terminal whose screen couldn't be drawn")
             self.proc_close(key)
@@ -1411,7 +1409,6 @@ class AchilTerm:
         """Send a page's keys to its terminal, and return the screen."""
         session = req.POST["s"]
         k = req.POST.get("k", "")
-        c = req.POST.get("c", "")
         if not session:
             # A page that names no session is new, and gets a terminal.
             try:
@@ -1431,7 +1428,7 @@ class AchilTerm:
             return refuse(429, "The command isn't reading its input.")
         time.sleep(0.002)  # for the rest of the output
         # A page that lost a response asks for the whole screen again.
-        dump = self.multi.dump(session, c, bool(req.POST.get("f")))
+        dump = self.multi.dump(session, bool(req.POST.get("f")))
         if dump is False:
             # Don't start another terminal in its place: the person may go on
             # typing as if it were the one that ended.

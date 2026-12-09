@@ -6,13 +6,19 @@ const vm = require("node:vm");
 
 const SCRIPT = path.join(__dirname, "../../achilterm/achilterm.js");
 
+class ClassList extends Set {
+  toggle(name, on) {
+    return on ? this.add(name) : this.delete(name);
+  }
+}
+
 function element() {
   return {
     className: "",
     textContent: "",
     innerHTML: "",
     listeners: {},
-    classList: new Set(),
+    classList: new ClassList(),
     append() {},
     blurred: 0,
     blur() {
@@ -153,6 +159,10 @@ function loadPage({
     light,
     colors,
     paste,
+    // whether the screen is shown without colors
+    get mono() {
+      return created.at(-1).classList.has("mono");
+    },
     get screen() {
       return created.at(-1).innerHTML;
     },
