@@ -1,6 +1,5 @@
 """Terminal sessions: a command running in a terminal, for each page."""
 
-import collections
 import contextlib
 import dataclasses
 import fcntl
@@ -59,15 +58,15 @@ def synchronized(method):
     """Make a method hold its object's lock while it runs."""
 
     @functools.wraps(method)
-    def locked(self, *args):
+    def locked(self, *args, **kwargs):
         with self.lock:
-            return method(self, *args)
+            return method(self, *args, **kwargs)
 
     return locked
 
 
 class TooManySessions(Exception):
-    """As many terminals are open as are allowed."""
+    """No more terminals can be started now. The message says why."""
 
 
 @dataclasses.dataclass
@@ -86,7 +85,7 @@ class Session:
     output: threading.Event = dataclasses.field(default_factory=threading.Event)
     # whether the screen kept after the command ended has been sent
     sent: bool = False
-    # who started it: an address, or empty if that's not known
+    # who started it, if a proxy said: an address
     client: str = ""
 
 
@@ -125,21 +124,34 @@ class Multiplex:
         self.alive = True
         self.thread.start()
 
+    def admit(self, client):
+        """Raise TooManySessions if a client can't have another terminal."""
+        starts = self.starts.get(client, ())
+        recent = sum(time.monotonic() - start <= CLIENT_WINDOW for start in starts)
+        if recent >= CLIENT_STARTS:
+            raise TooManySessions(
+                "Too many terminals were started just now. Wait a minute, then reload."
+            )
+        if sum(proc.client == client for proc in self.proc.values()) >= (
+            self.max_per_client
+        ):
+            raise TooManySessions(
+                "You have too many terminals open. Exit one, or wait a few "
+                "minutes for closed ones to time out, then reload."
+            )
+
     @synchronized
     def create(self, w=DEFAULT_WIDTH, h=DEFAULT_HEIGHT, client=""):
         """Start a terminal and return its session ID, or None while stopping."""
         if not self.alive:
             return None
         if len(self.proc) >= self.max_sessions:
-            raise TooManySessions
-        now = time.monotonic()
-        starts = self.starts.setdefault(client, collections.deque())
-        while starts and now - starts[0] > CLIENT_WINDOW:
-            starts.popleft()
-        open_now = sum(proc.client == client for proc in self.proc.values())
-        if len(starts) >= CLIENT_STARTS or open_now >= self.max_per_client:
-            raise TooManySessions
-        starts.append(now)
+            raise TooManySessions(
+                "Too many terminals are open. Exit one, or wait a few minutes for "
+                "closed ones to time out, then reload."
+            )
+        if client:  # which a proxy gives, for someone who isn't on this machine
+            self.admit(client)
         key = secrets.token_hex(16)
         term = Terminal(w, h)
         # Hold signals back while forking, so that the child handles none as this
@@ -153,6 +165,8 @@ class Multiplex:
                     self.exec_command(w, h)  # never returns
                 # Record the session first, so that its process gets cleaned up.
                 self.proc[key] = Session(fd, pid, term, client=client)
+                if client:
+                    self.starts.setdefault(client, []).append(time.monotonic())
                 fcntl.fcntl(fd, fcntl.F_SETFL, os.O_NONBLOCK)
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
@@ -324,11 +338,11 @@ class Multiplex:
         for key, proc in list(self.last_screens.items()):
             if now - proc.seen > self.idle_limit(proc):
                 del self.last_screens[key]
-        self.starts = {
-            client: starts
+        recent = {
+            client: [start for start in starts if now - start <= CLIENT_WINDOW]
             for client, starts in self.starts.items()
-            if starts and now - starts[-1] <= CLIENT_WINDOW
         }
+        self.starts = {client: starts for client, starts in recent.items() if starts}
 
     @synchronized
     def proc_read(self, key):

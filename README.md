@@ -198,9 +198,10 @@ To limit access to known networks, replace ``Require all granted`` with:
 
     Require ip 192.0.2.0/24
 
+Behind a proxy that adds an ``X-Forwarded-For`` address, as Apache does,
 Achilterm limits the terminals that one client can open (see
-``--max-sessions-per-client``), by the address that the proxy adds to
-``X-Forwarded-For``, as Apache does.
+``--max-sessions-per-client``). Without that address, requests aren't limited
+this way, and only the total applies.
 
 Logins made through Achilterm reach SSH from ``localhost``, so tools that
 block addresses after failed logins, such as fail2ban, normally ignore them.
