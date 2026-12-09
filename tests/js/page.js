@@ -56,7 +56,7 @@ function loadPage({
 
   // What the page does with a request. Only this and DOMParser below know how
   // it's sent and read.
-  function fetch(url, { method, headers, body, signal, keepalive }) {
+  function fetch(url, { method, headers, body, signal, keepalive, redirect }) {
     return new Promise((resolve, reject) => {
       // Lets the page finish with the answer.
       const settle = () => new Promise(setImmediate);
@@ -74,6 +74,7 @@ function loadPage({
         headers,
         timeout: signal?.timeout,
         keepalive,
+        redirect,
         fields: Object.fromEntries(new URLSearchParams(body.toString())),
         reply: answer,
         // The connection fails, or no answer arrives in time.

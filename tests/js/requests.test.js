@@ -15,6 +15,8 @@ test("the first request asks for a new terminal", () => {
   assert.equal(request.url, "http://localhost:8022/u");
   assert.equal(request.headers["X-Achilterm"], "1");
   assert.equal(request.timeout, 15000);
+  // Keys aren't sent on to wherever a redirect says.
+  assert.equal(request.redirect, "error");
   assert.deepEqual(request.fields, { s: "", w: "80", h: "25", k: "" });
   assert.equal(page.light.className, "on");
 });
@@ -152,6 +154,7 @@ test("a page that goes away tells the server, unless it may come back", async ()
   assert.equal(page.sent.length, before + 1);
   assert.deepEqual(request.fields, { s: "abc", x: "1" });
   assert.equal(request.keepalive, true);
+  assert.equal(request.redirect, "error");
   assert.equal(request.headers["X-Achilterm"], "1");
   // A page whose terminal never started has nothing to end.
   const fresh = loadPage();

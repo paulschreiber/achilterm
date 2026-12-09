@@ -114,6 +114,9 @@ achilterm.Terminal = function (id, width, height) {
       // Shows the server that this request comes from its own page.
       headers: { "X-Achilterm": "1" },
       body,
+      // A reply that is a redirect is not what the server sends, and the keys
+      // would go on to wherever it says.
+      redirect: "error",
       ...options,
     });
   }
