@@ -18,6 +18,8 @@ DEFAULT_WIDTH, DEFAULT_HEIGHT = 80, 25
 # Unicode character, below its colors: 0xBBFF, a byte each for background and
 # foreground.
 CHAR_BITS = 24
+# One more than the largest character code in a cell.
+CELL_CHARS = 1 << CHAR_BITS
 DEFAULT_FG = 7
 DEFAULT_SGR = DEFAULT_FG  # on a black background
 BLANK = DEFAULT_SGR << CHAR_BITS | ord(" ")
@@ -197,7 +199,7 @@ class Terminal:
         self.scr[pos : pos + len(s)] = s
 
     def is_second_half(self, position):
-        return self.scr[position] % (1 << CHAR_BITS) == SECOND_HALF
+        return self.scr[position] % CELL_CHARS == SECOND_HALF
 
     def split(self, position):
         """Before cells on one side of a position change but not on the other,
@@ -212,11 +214,11 @@ class Terminal:
                 self.scr[half] = colors << CHAR_BITS | ord(" ")
 
     def zero(self, y1, x1, y2, x2):
-        self.split(self.width * y1 + x1)
-        self.split(self.width * y2 + x2 + 1)
-        w = self.width * (y2 - y1) + x2 - x1 + 1
-        z = array.array("q", [self.blank]) * w
-        self.scr[self.width * y1 + x1 : self.width * y2 + x2 + 1] = z
+        start = self.width * y1 + x1
+        end = self.width * y2 + x2 + 1
+        self.split(start)
+        self.split(end)
+        self.scr[start:end] = array.array("q", [self.blank]) * (end - start)
 
     # Each of these moves n cells or rows at once, where n is no more than there
     # are from the starting point to the end of the row or region.
@@ -245,11 +247,10 @@ class Terminal:
             self.cy += 1
 
     def cursor_right(self):
-        q, r = divmod(self.cx + 1, self.width)
-        if q:
-            self.cl = 1
+        if self.cx < self.width - 1:
+            self.cx += 1
         else:
-            self.cx = r
+            self.cl = 1
 
     def echo(self, c):
         width = 1 if c < "\u0300" else char_width(c)  # quickly, for most text
@@ -281,7 +282,7 @@ class Terminal:
         position = self.cy * self.width + x
         if self.is_second_half(position):
             position -= 1
-        colors, code = divmod(self.scr[position], 1 << CHAR_BITS)
+        colors, code = divmod(self.scr[position], CELL_CHARS)
         text = self.cell_text(code)
         # This asks for a wider, colored form, which wouldn't fit one cell.
         if c == "\ufe0f" and char_width(text[0]) == 1:
@@ -303,7 +304,7 @@ class Terminal:
         """Keep only the clusters that are on the screen."""
         old, self.clusters, self.cluster_codes = self.clusters, [], {}
         for position, cell in enumerate(self.scr):
-            colors, code = divmod(cell, 1 << CHAR_BITS)
+            colors, code = divmod(cell, CELL_CHARS)
             if code >= FIRST_CLUSTER:
                 code = self.cluster_code(old[code - FIRST_CLUSTER])
                 self.scr[position] = colors << CHAR_BITS | code
@@ -393,7 +394,7 @@ class Terminal:
                 l[0] = l[0] or 1
             handled = f(self, l)
             # Moving or editing cancels a wrap that was due.
-            if c not in "chlmnrs" and handled is not False:
+            if c not in "mnrs" and handled is not False:
                 self.cl = 0
 
     def csi_at(self, l):
@@ -429,25 +430,24 @@ class Terminal:
         self.cy = clamp(row, 1, self.height) - 1
         self.cx = clamp(column, 1, self.width) - 1
 
-    def csi_J(self, l):
-        if l[0] == 0:
-            self.zero(self.cy, self.cx, self.height - 1, self.width - 1)
-        elif l[0] == 1:
-            self.zero(0, 0, self.cy, self.cx)
-        elif l[0] in (2, 3):  # 3 is for scrollback too, which there is none of
-            self.zero(0, 0, self.height - 1, self.width - 1)
+    def erase(self, mode, top, bottom):
+        """Erase from the cursor to the end (0), from the start to the cursor
+        (1) or all (2) of the rows from top to bottom."""
+        if mode == 0:
+            self.zero(self.cy, self.cx, bottom, self.width - 1)
+        elif mode == 1:
+            self.zero(top, 0, self.cy, self.cx)
+        elif mode == 2:
+            self.zero(top, 0, bottom, self.width - 1)
         else:
             return False
 
+    def csi_J(self, l):
+        # 3 is for scrollback too, which there is none of
+        return self.erase(2 if l[0] == 3 else l[0], 0, self.height - 1)
+
     def csi_K(self, l):
-        if l[0] == 0:
-            self.zero(self.cy, self.cx, self.cy, self.width - 1)
-        elif l[0] == 1:
-            self.zero(self.cy, 0, self.cy, self.cx)
-        elif l[0] == 2:
-            self.zero(self.cy, 0, self.cy, self.width - 1)
-        else:
-            return False
+        return self.erase(l[0], self.cy, self.cy)
 
     # Inserting and deleting lines moves those from the cursor's to the bottom of
     # the scroll region, even if the cursor is above the region.
@@ -601,7 +601,7 @@ class Terminal:
             return tag(text) if text else ""
 
         for i in range(h * w):
-            colors, c = divmod(self.scr[i], 1 << CHAR_BITS)
+            colors, c = divmod(self.scr[i], CELL_CHARS)
             # A wide character's second half is shown along with its first.
             if c != SECOND_HALF:
                 bg, fg = divmod(colors, 256)
@@ -611,7 +611,7 @@ class Terminal:
                 if bg != span_bg or fg != span_fg or at_cursor != span_cursor:
                     r += flush()
                     span_bg, span_fg, span_cursor = bg, fg, at_cursor
-                text = chr(c) if c < FIRST_CLUSTER else self.cell_text(c)
+                text = self.cell_text(c)
                 if i % w < w - 1 and self.is_second_half(i + 1):
                     # a span of its own, two cells wide
                     r += flush() + tag(text, " w")
