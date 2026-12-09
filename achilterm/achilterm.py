@@ -612,7 +612,7 @@ class Terminal:
         self.set_charset(self.shifted, s[-1] == "0")
 
     def esc_da(self, s):
-        self.outbuf = "\x1b[?6c"
+        self.outbuf += "\x1b[?6c"
 
     def esc_ri(self, s):
         self.cl = 0
@@ -641,7 +641,7 @@ class Terminal:
                 l[0] = l[0] or 1
             handled = f(l)
             # Moving or editing cancels a wrap that was due.
-            if c not in "chlmrs" and handled is not False:
+            if c not in "chlmnrs" and handled is not False:
                 self.cl = 0
 
     def csi_at(self, l):
@@ -764,6 +764,13 @@ class Terminal:
                     rgb = tuple(codes.popleft() & 0xFF for _ in range(3))
                     pen = pen.with_rgb(i == 38, rgb)
         self.set_pen(pen)
+
+    def csi_n(self, l):
+        # Programs ask whether the terminal works, and where the cursor is.
+        if l[0] == 5:
+            self.outbuf += "\x1b[0n"
+        elif l[0] == 6:
+            self.outbuf += f"\x1b[{self.cy + 1};{self.cx + 1}R"
 
     def csi_r(self, l):
         # A missing or zero number means the first or last row.

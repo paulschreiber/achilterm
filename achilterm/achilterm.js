@@ -296,6 +296,7 @@ achilterm.Terminal = function (id, width, height) {
   ];
   // Ctrl with these characters, in addition to Ctrl with a letter.
   const control_keys = new Map([
+    [" ", 0],
     ["@", 0],
     ["[", 27],
     ["\\", 28],

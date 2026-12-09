@@ -239,6 +239,8 @@ Changelog
 
 -  Publish as ``achilterm-ng``
 
+-  Send Ctrl-Space, and answer programs that ask where the cursor is
+
 -  Open at most 20 terminals at once (see ``--max-sessions``), and limit the
    size of a request and the input kept for a command that isn't reading it
 

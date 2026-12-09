@@ -16,6 +16,7 @@ for (const [name, key, expected] of [
   ["F5", { key: "F5" }, "\x1b[[E"],
   ["Ctrl-C", { key: "c", ctrlKey: true }, "\x03"],
   ["Ctrl-[", { key: "[", ctrlKey: true }, "\x1b"],
+  ["Ctrl-Space", { key: " ", code: "Space", ctrlKey: true }, "\x00"],
   ["Ctrl-C on a Cyrillic layout", { key: "с", code: "KeyC", ctrlKey: true }, "\x03"],
   ["Alt-B", { key: "b", altKey: true }, "\x1bb"],
   ["Alt-Backspace", { key: "Backspace", altKey: true }, "\x1b\x7f"],
