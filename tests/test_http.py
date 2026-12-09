@@ -711,6 +711,7 @@ def test_stalled_requests(caplog):
 def test_page_and_files(server):
     page = fetch(server.base)
     assert "github.com/paulschreiber/achilterm" in page, "no source link"
+    assert "position: fixed" in fetch(server.base + "achilterm.css"), "link not pinned"
     for name in ("achilterm.js", "achilterm.css"):
         assert fetch(server.base + name), name
 
