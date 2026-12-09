@@ -1,3 +1,4 @@
+import email.message
 import io
 import re
 import select
@@ -21,6 +22,7 @@ from achilterm.achilterm import (
     NoLogWSGIRequestHandler,
     RequestHandler,
     ThreadingWSGIServer,
+    forwarded_address,
     requested_size,
 )
 from achilterm.sessions import MAX_INPUT, REPLY_ROOM
@@ -221,17 +223,34 @@ def test_logged_address():
     handler = RequestHandler.__new__(RequestHandler)
     handler.client_address = ("127.0.0.1", 5)
     for forwarded, logged in (
-        ("", "127.0.0.1"),
-        ("198.51.100.7", "198.51.100.7 (via 127.0.0.1)"),
-        ("203.0.113.9, 2001:DB8::1", "2001:db8::1 (via 127.0.0.1)"),
-        ("203.0.113.9,", "127.0.0.1"),
-        ("198.51.100.7\x1b[2J evil", "127.0.0.1"),
-        ("deadbeef", "127.0.0.1"),
+        ([], "127.0.0.1"),
+        (["198.51.100.7"], "198.51.100.7 (via 127.0.0.1)"),
+        (["203.0.113.9, 2001:DB8::1"], "2001:db8::1 (via 127.0.0.1)"),
+        # repeated headers count as the application sees them: joined
+        (["198.51.100.1", "203.0.113.7"], "203.0.113.7 (via 127.0.0.1)"),
+        (["203.0.113.9,"], "127.0.0.1"),
+        (["198.51.100.7\x1b[2J evil"], "127.0.0.1"),
+        (["deadbeef"], "127.0.0.1"),
     ):
-        handler.headers = {"X-Forwarded-For": forwarded}
+        handler.headers = email.message.Message()
+        for value in forwarded:
+            handler.headers["X-Forwarded-For"] = value
         assert handler.address_string() == logged, forwarded
     del handler.headers
     assert handler.address_string() == "127.0.0.1"
+
+
+def test_forwarded_address_forms():
+    """Ports and brackets, which some proxies add, aren't part of the address."""
+    for value, address in (
+        ("203.0.113.7:51234", "203.0.113.7"),
+        ("[2001:db8::1]", "2001:db8::1"),
+        ("[2001:db8::1]:443", "2001:db8::1"),
+        ("2001:db8::1", "2001:db8::1"),
+        ("unknown", ""),
+        ("", ""),
+    ):
+        assert forwarded_address(value) == address, value
 
 
 def test_per_client_limits():
