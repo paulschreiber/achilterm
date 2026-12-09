@@ -220,13 +220,16 @@ def test_per_client_limits():
     """One client can't take every terminal, or start them in a flood."""
     # The address that counts is the last one the proxy added, not one sent by
     # the client, which comes first.
-    with running_app("sleep 30", max_sessions=5, max_per_client=2) as app:
+    with running_app("sleep 30", max_sessions=8, max_per_client=2) as app:
         for _ in range(2):
             assert started_by(app, "198.51.100.1").status_code == 200
         response = started_by(app, "198.51.100.1")
         assert response.status_code == 409, response.status
-        assert "Too many terminals" in response.text, response.text
+        assert "You have too many terminals open" in response.text, response.text
         assert started_by(app, "198.51.100.2").status_code == 200
+        # Someone using the server directly, with no proxy, isn't held to these.
+        for _ in range(3):
+            assert post(app).status_code == 200
 
     with (
         running_app("sleep 30", max_per_client=5) as app,
@@ -237,7 +240,9 @@ def test_per_client_limits():
             with app.multi.lock:
                 app.multi.proc_close(response.headers["X-Achilterm-Session"])
         # None is open, but two were just started.
-        assert started_by(app, "198.51.100.1").status_code == 409
+        response = started_by(app, "198.51.100.1")
+        assert response.status_code == 409, response.status
+        assert "started just now" in response.text, response.text
         assert started_by(app, "198.51.100.2").status_code == 200
         # Later, the client may start more, and nothing is kept for it.
         with mock.patch("achilterm.sessions.CLIENT_WINDOW", 0):

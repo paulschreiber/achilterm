@@ -57,9 +57,11 @@ The most terminals open at once (default: 10, which OpenSSH's default limit on
 logins in progress allows).
 .TP
 \fB\-\-max\-sessions\-per\-client\fR=\fIMAX_SESSIONS_PER_CLIENT\fR
-The most terminals open for one client (default: 3). Behind a proxy, a client is
-the last address that the proxy adds to the X\-Forwarded\-For header, as Apache
-does. A client can also start at most 6 terminals a minute.
+The most terminals open for one client (default: 3). This applies behind a
+proxy, where a client is the last address that the proxy adds to the
+X\-Forwarded\-For header, as Apache does. Someone who uses the server directly
+has no such address, and isn't held to it. A client can also start at most 6
+terminals a minute.
 .TP
 \fB\-\-allow\-host\fR=\fINAME\fR
 Also accept requests for this host name; repeat for more names. Only

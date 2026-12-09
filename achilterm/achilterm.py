@@ -101,10 +101,10 @@ def allowed_host(value):
 
 
 def client_address(req):
-    """Who is using a page: the last address a proxy added to X-Forwarded-For,
-    else the address that connected, which is the proxy's own if there is one."""
-    forwarded = req.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()
-    return (forwarded or req.remote_addr or "")[:64]
+    """Who is using a page, if a proxy says: the last address that it added to
+    X-Forwarded-For. Otherwise it's empty, as for someone using the server
+    directly, who is on this machine anyway."""
+    return req.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()[:64]
 
 
 def refuse(status, message, **headers):
@@ -259,16 +259,11 @@ class AchilTerm:
             # A page that names no session is new, and gets a terminal.
             try:
                 session = self.multi.create(
-                    *requested_size(req.POST), client_address(req)
+                    *requested_size(req.POST), client=client_address(req)
                 )
-            except TooManySessions:
+            except TooManySessions as error:
                 # The page shows this, and doesn't keep asking.
-                return refuse(
-                    409,
-                    "Too many terminals are open or were started just now. Exit "
-                    "one, or wait a few minutes for closed ones to time out, then "
-                    "reload.",
-                )
+                return refuse(409, str(error))
             if session is None:
                 return refuse(503, "The server is stopping.")
         if k and not self.multi.send_keys(session, k):
