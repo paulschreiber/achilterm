@@ -9,7 +9,8 @@ Achilterm is written in Python (and some AJAX javascript for client
 side).
 
 Achilterm is **very simple to install**. It runs on Unix systems such as
-Linux and macOS (tested on both).
+Linux and macOS (tested on both), with Python 3.11 or later and WebOb 1.8.11
+or later.
 
 Achilterm is initially forked from Ajaxterm which was inspired by
 Anyterm.
@@ -93,6 +94,10 @@ To run Achilterm from the source (this needs WebOb):
 
 Then point your browser to this URL: ``http://localhost:8022/``
 
+As root, Achilterm runs ``/bin/login``; otherwise it runs ``ssh localhost``.
+For other commands and settings, see ``achilterm --help`` or
+``man achilterm``.
+
 Achilterm runs in the foreground. To keep it running, use systemd (below) or
 your system's service manager. For a temporary server, ``nohup`` works on most
 systems, though some still stop it when you log out:
@@ -130,42 +135,6 @@ The unit expects ``/usr/local/bin/achilterm``. If yours is elsewhere, change
 
 Achilterm listens on ``localhost`` and serves plain HTTP. For remote access,
 use an SSH tunnel or an HTTPS reverse proxy with access control.
-
-Documentation and Caveats
--------------------------
-
--  Achilterm supports Python 3.11 and above
-
--  Achilterm requires WebOb 1.8.11 or later
-
--  If run as root achilterm will run ``/bin/login``, otherwise it will run
-   ``ssh localhost``. To use another command, use the ``-c`` option.
-
--  By default Achilterm only listens at ``127.0.0.1:8022``. For remote
-   access, it is strongly recommended to use **HTTPS**, which is simple to
-   set up with the Apache web server and ``mod_proxy``, as shown below.
-
-Commandline usage
------------------
-
-    usage: achilterm [options]
-
-    options:
-      -h, --help            show this help message and exit
-      --version             show program's version number and exit
-      -p, --port PORT       set the TCP port (default: 8022)
-      -c, --command CMD     set the command (default: /bin/login or ssh localhost)
-      -l, --log             log requests to stderr (default: quiet mode)
-      -i, --index INDEX_FILE
-                            default index file (default: achilterm.html)
-      -w, --width WIDTH     set the width, from 3 to 255 (default: 80)
-      -H, --height HEIGHT   set the height, from 3 to 99 (default: 25)
-      --timeout TIMEOUT     close a terminal not shown by a browser for this many
-                            seconds (default: 300, at least 90)
-      --max-sessions MAX_SESSIONS
-                            the most terminals open at once (default: 20)
-      --allow-host NAME     also accept requests for this host name; repeat for
-                            more (default: only localhost, 127.0.0.1 and ::1)
 
 Apache configuration example
 ----------------------------
@@ -237,209 +206,79 @@ Changelog
 
 ### 0.30 (December 2026)
 
--  Publish as ``achilterm-ng``
+The first release of ``achilterm-ng``.
 
--  Send Ctrl-Space, and answer programs that ask where the cursor is
+**Changes that may need action**
 
--  Open at most 20 terminals at once (see ``--max-sessions``), and limit the
-   size of a request and the input kept for a command that isn't reading it
-
--  The terminal page needs a browser that supports
+-  Python 3.11 or later and WebOb 1.8.11 or later are required, and the page
+   needs a browser that supports
    [Baseline widely available](https://web.dev/baseline) features
 
--  Remove ``achilterm.Terminal_ctor``; custom pages should call
-   ``achilterm.Terminal``, which no longer returns an object.
-   ``window.achilterm`` is no longer set: use ``achilterm``
+-  Daemon mode and the ``-d``, ``-P`` and ``-u`` options are gone: use a
+   service manager such as systemd
 
--  Don't hide the output that follows an unsupported or interrupted escape
-   sequence
+-  Achiltermlite and the ``-L`` option are gone: a custom ``--index`` page must
+   use ``achilterm.js`` and ``achilterm.css``, and call ``achilterm.Terminal``
+   (not ``Terminal_ctor`` or ``window.achilterm``), which returns nothing
 
--  Support 256, RGB and bright colors, and turning off bold, reverse and each
-   color by itself
+-  Requests for host names other than localhost need ``--allow-host``
 
--  Show dim, italic, underlined and blinking text as the Linux console does,
-   and erase with the current background color
+-  At most 20 terminals are open at once (see ``--max-sessions``), and a
+   terminal whose page has gone is closed (see ``--timeout``)
 
--  Fix inserting and deleting lines outside or at the edge of the scroll region,
-   and erasing with `ESC[3J`
+-  Unexpected or unusable command-line arguments are refused, and a value that
+   starts with ``-`` must be joined to its option, as in ``--command=...``
 
--  Make Colors and Paste real buttons, which screen readers recognize, and let
-   Enter follow a focused link
+-  Closing a terminal ends everything in its command's process group: a job
+   meant to outlive it needs ``setsid``
 
--  Keep showing that the connection is lost when Colors or Paste is clicked,
-   and stop waiting after Option-N when the page is clicked
+-  Commands start in the directory Achilterm is run from
 
--  Draw lines when a program shifts to the line-drawing character set, and make
-   Backspace erase whole characters at a line-buffered prompt
+-  Only ``achilterm.css``, ``achilterm.js`` and ``robots.txt`` are served by
+   name
 
--  Serve only ``achilterm.css``, ``achilterm.js`` and ``robots.txt`` by name,
-   not other files put beside them; read these and the ``--index`` page as
-   UTF-8; and accept an embedding server that leaves out ``PATH_INFO``
+-  Code that creates ``AchilTerm`` can no longer pass ``lite``, and must pass
+   ``width`` and ``height`` by name
 
--  Serve a ``robots.txt`` that asks crawlers not to fetch anything
+**Security**
 
--  Give wide characters, such as Chinese ones and most emoji, two cells, and
-   show combining characters, such as accents, with the one before
+-  Fix a flaw that could connect a tab whose shell had ended to another user's
+   terminal
 
--  Show the bottom-right character; reset colors with ``ESC[m``; hide long
-   window titles; and fix text wrapping, newlines, tabs, cursor movement and
-   scroll regions in several cases
+-  Use random session IDs, accept keystrokes only in POST requests, which
+   aren't logged, and refuse requests and frames from other websites
 
--  Answer 404 for a ``.js`` or ``.css`` file that doesn't exist, instead of
-   sending the terminal page
+-  Limit the size of requests, and give up on ones that stall
 
--  Don't change the current directory: commands now start in the directory
-   Achilterm is run from, and ``AchilTerm`` finds a relative ``index_file``
-   there; ``AchilTerm`` also doesn't lose track of a process if a signal handler
-   raises while its terminal is starting
+**Terminal**
 
--  Give up on requests that take too long to arrive and on replies that aren't
-   being read, don't print a traceback when a client resets its connection,
-   keep running in the background of a terminal set to ``tostop``, and start
-   without looking up a host name
-
--  Give commands the server's ``LANG``, ``LC_ALL`` and ``LC_CTYPE`` when they
-   name a UTF-8, ``C`` or ``POSIX`` locale, set the terminal's size before they
-   start, and fix logging in when the server is started with standard input or
-   output closed
-
--  Show a new terminal's first output, accept large pastes, redraw after
-   clicking Colors, and show the response to typing sooner
-
--  Remove daemon mode and its ``-d``/``--daemon``, ``-P``/``--pidfile`` and
-   ``-u``/``--uid`` options; run Achilterm under a service manager such as
-   systemd, which also chooses the user it runs as
-
--  Remove Achiltermlite, the stripped-down page, and its ``-L``/``--lite``
-   option; a custom ``--index`` page based on it must use ``achilterm.js`` and
-   ``achilterm.css`` instead. Code creating ``AchilTerm`` can no longer pass
-   ``lite``, and must pass ``width`` and ``height`` by name
-
--  Serve requests on threads, so an idle connection no longer blocks others
-
--  Fix a crash and a held lock when a session ends, which made other
-   requests hang
-
--  Don't close an idle session while the browser is still polling it
-
--  Keep running if a session closes while Achilterm is waiting for output
-
--  Fix an error serving the terminal's JavaScript on Python 3.11
-
--  Fix installation with pip, which failed when WebOb wasn't already present
-
--  Fix the Paste button, which only worked in old browsers
-
--  Fix special keys, such as Backspace, the arrows and Ctrl-C, in current
-   browsers, and remove support for Internet Explorer
-
--  Keep Alt with the arrows or Home from leaving the page, by sending the key to
-   the terminal; Alt with Backspace deletes a word in shells such as bash and
-   zsh
-
--  Send Alt with digits and punctuation, and send a capital letter for Alt-Shift
-   with a letter
-
--  On a Mac, type punctuation that needs Option, such as ``[``, ``|`` and ``@``
-   on a German keyboard, and type ``~`` with Option-N then Space; Option with
-   other keys sends Alt, usually going by the key's position on a U.S. keyboard
-
--  Ask before leaving or reloading a page whose terminal may still be running,
-   since that loses the terminal
-
--  Send typing and show its output promptly, rather than sometimes after up to
-   two seconds
-
--  Reject a ``--width`` or ``--height`` that can't be used, instead of ignoring
-   it or serving a blank page, and fix a server error for a request with a size
-   that isn't a number; sizes are now read as decimal, so forms such as ``0x50``
-   are rejected and ``0120`` means 120
-
--  Reject unexpected command-line arguments instead of ignoring them; an
-   option's value that starts with ``-`` must now be joined to it, as in
-   ``--command=...``
-
--  Reject a ``--port`` that isn't a number from 0 to 65535 with a usage error,
-   instead of a traceback
-
--  Accept only URL-encoded UTF-8 forms, as the page sends, in terminal
+-  Support 256, RGB and bright colors; dim, italic, underlined and blinking
+   text; wide and combining characters; line drawing; and cursor position
    requests
 
--  Refuse unreadable or cut-off terminal requests instead of failing with a
-   server error
+-  Fix wrapping, tabs, cursor movement, scroll regions, line editing and
+   escape sequences that could hide output or stop every terminal
 
--  Close a connection that stays silent for 30 seconds, instead of waiting for
-   the rest of its request forever
+-  Give commands a UTF-8 locale from the server, and the right size from the
+   start
 
--  Fix large input, such as a long paste, being cut off
+**Page**
 
--  Fix escape sequences that could stop or stall every terminal, move the
-   cursor off the screen or change the screen's size, including the common
-   "reset scroll region"
+-  Fix special keys, Alt and Mac Option combinations and the Paste button in
+   current browsers, and remove support for Internet Explorer
 
--  Fix terminals stopping when the server has more than about a thousand files
-   and connections open
+-  Show output sooner, retry after a lost connection, say when a session ends
+   and ask before leaving a page whose terminal may still be running
 
--  Clean up the processes of closed terminals, including when Achilterm is
-   stopped: ask everything in a command's process group to end, and kill what
-   remains after five seconds; a job meant to outlive its terminal needs
-   ``setsid``
+-  Make Colors and Paste real buttons, and link to the source code
 
--  Start commands with the usual handling of broken pipes and other signals
+**Server**
 
--  Exit, rather than hang, when the port is already in use
+-  Serve requests on threads, and fix crashes, hangs and leftover processes
+   when sessions end or Achilterm stops
 
--  When a command can't be started, say why in the terminal and end its new
-   process, which used to carry on as a second copy of the server; start
-   commands even if ``PATH`` isn't set
-
--  Show the last of a command's output before saying that its session ended
-
--  Notice on macOS and BSD that a command has ended, instead of leaving its
-   terminal open
-
--  Have the server issue random 128-bit session IDs, and refuse requests from
-   other websites or for unknown host names (see ``--allow-host``)
-
--  When a session ends, for example after ``exit``, say so instead of starting
-   a new login; reload the page to start another
-
--  Close terminals whose page is no longer open (see ``--timeout``)
-
--  Don't let other websites show the terminal in a frame
-
--  Retry after a lost connection, ignoring typing until it returns (though
-   Ctrl-Shift-R still reloads the page, as Command-R does at any time on a Mac),
-   and show why a page was refused
-
--  Fix a security flaw that could connect a tab whose shell had ended to
-   another user's terminal
-
--  Fix characters beyond Latin-1 showing as other characters, and ignore
-   control characters that could stop the screen updating or reorder it
-
--  Fix output that stopped screen updates for every session, such as a split
-   or invalid character, or a program asking the terminal to identify itself
-
--  Remove the GET option, which could record keystrokes in server logs;
-   keystrokes are now accepted only in POST requests
-
--  Use ``html.escape()``, as ``cgi.escape()`` was removed from Python
-
--  Drop Python 2 support; require Python 3.11 or later and WebOb 1.8.11 or
-   later
-
--  Replace ``setup.py`` with ``pyproject.toml``
-
--  Add a systemd service unit
-
--  Link to the source code from the terminal page
-
--  Update the Apache example for Apache 2.4
-
--  Document the missing options in the man page and fix its layout
-
--  Move the project to GitHub
+-  Add a systemd unit, a ``robots.txt`` and an up-to-date Apache example, move
+   to ``pyproject.toml`` and move the project to GitHub
 
 Compared to anyterm
 -------------------
