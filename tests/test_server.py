@@ -225,8 +225,11 @@ def test_connection_and_header_limits():
 
         def ask(sent):
             with socket.create_connection(address, timeout=10) as link:
-                link.sendall(sent)
-                return link.recv(100)
+                try:
+                    link.sendall(sent)
+                    return link.recv(100)
+                except ConnectionResetError:
+                    return b""
 
         # Two connections that send nothing hold all the room.
         with (

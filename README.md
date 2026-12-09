@@ -130,9 +130,9 @@ Create the user, install the unit and start it:
     $ sudo systemctl enable --now achilterm
 
 The unit limits the service's files, processes, memory and access to the
-system. Terminals log in through SSH, which runs outside it. If you use ``-c``
-with a command that needs more, relax ``ProtectSystem``, ``ProtectHome`` or
-``CapabilityBoundingSet`` in the unit.
+system, which the default command, ``ssh``, doesn't need more than. If you use
+``-c`` with a command that needs more, or run as root with ``/bin/login``, relax
+``ProtectSystem``, ``ProtectHome`` or ``CapabilityBoundingSet`` in the unit.
 
 The unit expects ``/usr/local/bin/achilterm``. If yours is elsewhere, change
 ``ExecStart``. To see errors:

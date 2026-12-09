@@ -73,9 +73,10 @@ REPLY_PIECE = 65536
 # The most connections served at once. A terminal's page needs one at a time, so
 # this is far more than the terminals allowed; others are refused, not queued.
 MAX_CONNECTIONS = 128
-# The most a request's start line and headers may add up to. A request line or
-# header is also limited to 64 kB, and up to 100 headers are read, which together
-# would let each connection hold megabytes.
+# The most a request's start line and headers may add up to, with up to one
+# read of the body after them. A request line or header is also limited to 64 kB,
+# and up to 100 headers are read, which together would let each connection hold
+# megabytes.
 MAX_HEAD = 2**16
 # Signals that stop the server.
 STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
@@ -178,10 +179,16 @@ class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
             # Each connection has a thread, so past this, refuse before starting
             # one. The client is told if it takes the reply at once.
             with contextlib.suppress(OSError):
+                request.settimeout(1)
                 request.send(b"HTTP/1.0 503 Service Unavailable\r\n\r\n")
             self.shutdown_request(request)
             return
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            # No thread was started to give this connection's place back.
+            self.free.release()
+            raise
 
     def process_request_thread(self, request, client_address):
         try:
@@ -336,7 +343,7 @@ class RequestReader(io.RawIOBase):
         self.timeout = timeout
         self.deadline = time.monotonic() + deadline
         # how much more may arrive before the headers have been read, or None
-        self.head_room = MAX_HEAD
+        self.head_room = MAX_HEAD + io.DEFAULT_BUFFER_SIZE
 
     def readable(self):
         return True
@@ -387,10 +394,11 @@ class RequestHandler(WSGIRequestHandler):
         self.wfile.write = send_in_pieces
 
     def parse_request(self):
-        parsed = super().parse_request()
-        # What follows the headers is limited by the length they give.
-        self.reader.head_room = None
-        return parsed
+        try:
+            return super().parse_request()
+        finally:
+            # What follows the headers is limited by the length they give.
+            self.reader.head_room = None
 
     def handle(self):
         try:
