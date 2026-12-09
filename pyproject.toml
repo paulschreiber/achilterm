@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14"]
+requires = ["uv_build==0.13.10"]
 build-backend = "uv_build"
 
 [project]
@@ -32,7 +32,12 @@ classifiers = [
 dependencies = ["webob>=1.8.11"]
 
 [dependency-groups]
-dev = ["pre-commit==4.7.0", "ruff==0.17.6", { include-group = "test" }]
+dev = [
+    "pre-commit==4.7.0",
+    "ruff==0.17.6",
+    "twine==7.0.0",
+    { include-group = "test" },
+]
 test = [
     "pytest==9.2.0",
 ]
