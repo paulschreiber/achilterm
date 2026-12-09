@@ -139,7 +139,8 @@ The unit expects ``/usr/local/bin/achilterm``. If yours is elsewhere, change
 
     $ sudo journalctl -u achilterm
 
-Achilterm listens on ``localhost`` and serves plain HTTP. For remote access,
+Achilterm listens on ``127.0.0.1`` and ``::1`` (both, so that no other program
+can take either) and serves plain HTTP. For remote access,
 use an SSH tunnel or an HTTPS reverse proxy with access control.
 
 Apache configuration example
@@ -156,7 +157,7 @@ Enable the modules it needs (on Debian or Ubuntu):
 
     $ sudo a2enmod ssl proxy proxy_http
 
-Apache sends ``localhost`` as the host name in this example, which Achilterm
+Apache sends ``127.0.0.1`` as the host name in this example, which Achilterm
 accepts by default. If your proxy passes on the public name instead, as with
 ``ProxyPreserveHost On``, start Achilterm with
 ``--allow-host=terminal.example.com``.
@@ -184,13 +185,13 @@ Add this virtual host, using your own server name and certificate:
 
         RedirectMatch permanent "^/achilterm$" "/achilterm/"
 
-        ProxyPassMatch "^/robots\.txt$" "http://localhost:8022/robots.txt"
+        ProxyPassMatch "^/robots\.txt$" "http://127.0.0.1:8022/robots.txt"
 
         <Location "/achilterm/">
             Require all granted
 
-            ProxyPass "http://localhost:8022/"
-            ProxyPassReverse "http://localhost:8022/"
+            ProxyPass "http://127.0.0.1:8022/"
+            ProxyPassReverse "http://127.0.0.1:8022/"
         </Location>
     </VirtualHost>
 
@@ -231,6 +232,9 @@ local users can't reach a terminal's page through the proxy, but they can reach
 the port itself, so on a machine shared with people you don't trust, don't leave
 the port unused while the service is stopped, and keep its firewall rules to
 local access only.
+
+Achilterm listens on both loopback addresses and won't start if another program
+already has the port on ``::1``, where "localhost" may lead a client first.
 
 The Paste button sends text to the terminal at once, as if it were typed, and
 not as a bracketed paste, so a program can't tell it from typing. Anything
