@@ -26,7 +26,9 @@ Show the version number and exit.
 Show a help message and exit.
 .TP
 \fB\-p\fR \fIPORT\fR, \fB\-\-port\fR=\fIPORT\fR
-Set the TCP port (default: 8022).
+Set the TCP port (default: 8022). Achilterm listens on 127.0.0.1 and, where the
+machine has IPv6, ::1, and does not start if another program has the port on
+::1.
 .TP
 \fB\-c\fR \fICMD\fR, \fB\-\-command\fR=\fICMD\fR
 Set the command to run (default: /bin/login when run as root, otherwise
