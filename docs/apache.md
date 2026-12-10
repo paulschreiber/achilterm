@@ -72,6 +72,14 @@ virtual host, for example (``handshake`` needs Apache 2.4.39 or later):
 
     RequestReadTimeout handshake=5 header=10-20,MinRate=500 body=10-30,MinRate=1000
 
+Achilterm refuses a request body of more than 590,848 bytes, the most that its
+page sends (65,536 characters of keys, each as up to 9 bytes). Apache's
+default limit is far larger (1 GiB since 2.4.54, none before). To have it
+refuse a larger body itself, with a 413, before passing it on, add this inside
+the ``<Location>``, or in the virtual host:
+
+    LimitRequestBody 600000
+
 Leave Apache adding the ``X-Forwarded-For`` header, as it does by default.
 ``ProxyAddHeaders Off`` stops it, so that the limits for each client no longer
 apply, and ``RequestHeader set X-Forwarded-For`` replaces the address that

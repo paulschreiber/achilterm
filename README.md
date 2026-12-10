@@ -51,6 +51,9 @@ holds the ``achilterm`` directory:
 
 Then point your browser to this URL: ``http://localhost:8022/``
 
+The page has no text field, so on a phone the on-screen keyboard doesn't appear:
+use a physical keyboard.
+
 As root, Achilterm runs ``/bin/login``; otherwise it runs ``ssh localhost``.
 For other commands and settings, see ``achilterm --help`` or
 ``man achilterm``.
