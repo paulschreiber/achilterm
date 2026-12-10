@@ -16,6 +16,11 @@ To run the tests:
 
     $ uv run pytest
 
+The terminal emulator is also fed random output, 150 cases of each kind by
+default. For a longer run, set ``ACHILTERM_FUZZ_CASES``, for example to 10000. A
+failure names its case, such as ``0:tokens:20``, which
+``ACHILTERM_FUZZ_ONLY=0:tokens:20`` runs alone.
+
 The terminal page's JavaScript has its own tests, which need Node 22 or newer:
 
     $ node --test "tests/js/*.test.js"
