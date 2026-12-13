@@ -42,7 +42,7 @@ repos:
           - globals@17.15.0
 
   - repo: https://github.com/JoC0de/pre-commit-prettier
-    rev: 9655557630205de1313dc3f7316b46e41fee9d83  # frozen: v3.10.1
+    rev: abb9ff2453b0c44257709481bde7cea2cb156c1b  # frozen: v3.10.2
     hooks:
       - id: prettier
         files: \.(jsx?|[cm]js)$
