@@ -32,11 +32,11 @@ repos:
         types_or: [python, pyi]
 
   - repo: https://github.com/pre-commit/mirrors-eslint
-    rev: 3b1ad41f0c7d1b834e92c3b95aa41f399b1f7f06  # frozen: v10.16.0
+    rev: 918ba831e73a40eaa71797a31018d05e1a04a772  # frozen: v10.17.0
     hooks:
       - id: eslint
         additional_dependencies:
-          - eslint@10.16.0
+          - eslint@10.17.0
           - '@eslint/js@10.0.1'
           - '@stylistic/eslint-plugin@6.1.0'
           - globals@17.15.0
